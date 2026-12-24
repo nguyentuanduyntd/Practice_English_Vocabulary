@@ -1,6 +1,7 @@
 import { LEVELS, AVATARS, VOICES, audio, img } from './words.js';
 import { buildLesson, buildGrammar, pickOptions, isRight, isOrdered } from './lesson.js';
 import { SENTENCES, GRAMMAR } from './sentences.js';
+import { API } from './api.js';
 
 const app = document.getElementById('app');
 const card = document.getElementById('card');
@@ -16,6 +17,17 @@ try {
 } catch { /* chưa có hoặc hỏng: coi như người mới */ }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { /* trình duyệt chặn lưu: vẫn học được phiên này */ }
+}
+
+// Báo tên và số từ đã thuộc cho trang quản lý. Tiến độ chi tiết vẫn chỉ nằm trên máy người học.
+function sync() {
+  if (!me.id) { me.id = crypto.randomUUID(); save(); }
+  const { id, name, avatar, level, learned, grammar = {} } = me;
+  fetch(`${API}/api/me`, {
+    method: 'POST',
+    keepalive: true,
+    body: JSON.stringify({ id, name, avatar, level, learned: Object.keys(learned).length, grammar: Object.keys(grammar).length }),
+  }).catch(() => {}); // mất mạng hoặc nơi chạy không có API: vẫn học bình thường, lần sau gửi lại
 }
 
 /* ---------- Âm thanh ---------- */
@@ -106,6 +118,7 @@ function setup() {
             ${sticker(img(a), `Avatar ${i + 1}`)}</label>`).join('')}
         </fieldset>
         <button class="main">Tiếp</button>
+        <p class="privacy">Người quản lý trang xem được tên và số từ bạn đã thuộc.</p>
       </form>`, 'setup', COLORS[0]);
     const form = $('form');
     form.name.value = draft.name;
@@ -168,6 +181,7 @@ function home(page, sheets) {
       ${tab('ngu-phap', '🧩', 'Ngữ pháp')}
     </nav>`, 'album');
   $('header h1').textContent = me.name;
+  sync();
   $('.gear').onclick = openSettings;
   app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     me.level = b.textContent;

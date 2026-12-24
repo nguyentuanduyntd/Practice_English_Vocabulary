@@ -62,6 +62,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .levels button:active { translate: 0 4px; box-shadow: none; }
 .levels [aria-pressed=true] { outline: 3px solid var(--ink); }
 
+.privacy { font-size: .9375rem; }
+
 /* Album */
 .album { max-width: 62rem; margin: auto; padding: 1rem 1rem 7rem; }
 .album.topic { padding-bottom: 0; }

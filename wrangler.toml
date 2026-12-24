@@ -1,0 +1,23 @@
+# Web + API + database người học trên Cloudflare (gói miễn phí). Cách chạy và đưa lên mạng: xem README.
+name = "dan-tu"
+main = "worker/index.js"
+compatibility_date = "2026-01-01"
+
+[assets]
+directory = "."            # chỉ những gì liệt kê trong .assetsignore mới được đưa lên
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dan-tu"
+
+# Lớp học dùng chung một mạng nên hạn mức cho người học để rộng.
+[[ratelimits]]
+name = "LEARNER_LIMIT"
+namespace_id = "4201"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "ADMIN_LIMIT"
+namespace_id = "4202"
+simple = { limit = 10, period = 60 }

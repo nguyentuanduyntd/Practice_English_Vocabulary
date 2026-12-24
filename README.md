@@ -6,7 +6,7 @@ Web học từ vựng tiếng Anh theo chủ đề, dành cho người Việt. T
 - Mỗi từ luyện 3 cách: nhìn ảnh chọn từ, nghe chọn ảnh, viết lại từ
 - Câu ví dụ và bài ngữ pháp (điền chỗ trống, xếp câu): ở mục riêng, đang có 4 bài A1, dữ liệu trong `sentences.js`
 - 4 giọng đọc: nam hoặc nữ, Anh Mỹ hoặc Anh Anh, phiên âm đổi theo giọng
-- Tên, avatar và tiến độ lưu trong trình duyệt, không cần tài khoản
+- Không cần tài khoản: tiến độ chi tiết lưu trong trình duyệt; tên, avatar, level và số từ đã thuộc được gửi về database để trang quản lý thống kê
 
 ## Chạy thử
 
@@ -15,6 +15,24 @@ Không cần cài gói hay build:
     python -m http.server 4200 --protocol HTTP/1.1
 
 Mở http://localhost:4200. Kiểm tra dữ liệu và logic bài học: `npm test`.
+
+## Trang quản lý
+
+`/admin` cho biết có bao nhiêu người học, hôm nay ai học, mỗi người thuộc bao nhiêu từ. Trang này cần máy chủ Cloudflare (`worker/`, database D1), chạy bằng python thì không có.
+
+Chạy trên máy: tạo file `.dev.vars` có dòng `ADMIN_KEY=mật-khẩu`, rồi
+
+    npx wrangler d1 migrations apply dan-tu --local
+    npx wrangler dev --port 4200
+
+Web học chạy trên GitHub Pages (nhánh `gh-pages`): https://nguyentuanduyntd.github.io/Practice_English_Vocabulary/. Cập nhật web: `git push origin main main:gh-pages`. Máy chủ đếm người học chạy riêng trên Cloudflare, địa chỉ ghi trong `api.js`.
+
+Đưa máy chủ lên mạng:
+
+    npx wrangler d1 create dan-tu        (lần đầu; chép database_id vào wrangler.toml)
+    npx wrangler d1 migrations apply dan-tu --remote
+    npx wrangler secret put ADMIN_KEY    (lần đầu; đặt mật khẩu dài, khó đoán)
+    npx wrangler deploy
 
 ## Thêm từ
 
