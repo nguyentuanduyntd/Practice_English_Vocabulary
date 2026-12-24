@@ -5,7 +5,7 @@ Web học từ vựng tiếng Anh theo chủ đề, dành cho người Việt. T
 - 6 level (A1 đến C2), 24 chủ đề, 2.400 từ (mỗi chủ đề 100), mỗi từ có một ảnh minh họa
 - Mỗi từ luyện 3 cách: nhìn ảnh chọn từ, nghe chọn ảnh, viết lại từ
 - Câu ví dụ và bài ngữ pháp (điền chỗ trống, xếp câu): ở mục riêng, lộ trình 71 bài từ A1 đến C1, dữ liệu trong `grammar.js`; câu ví dụ cho từ ở `sentences.js`
-- Người học chọn level lúc đầu; level cao hơn khóa cho đến khi thuộc hết từ và học xong hết bài ngữ pháp của level đang mở
+- Người học chọn level lúc đầu; level cao hơn khóa cho đến khi thuộc hết từ và học xong hết bài ngữ pháp của level đang mở (đang phát triển nên tạm mở hết: `LOCK_LEVELS` trong `app.js`)
 - Mỗi ngày vào học được tặng 10 kim cương, thêm một người bạn được 25 viên (cả hai bên), học xong một bài mới tốn 1 viên, ôn lại miễn phí (số viên: `DAILY_GEMS`, `FRIEND_GEMS` trong `lesson.js`)
 - Mỗi hồ sơ có mã riêng 12 ký tự để học tiếp ở máy khác và mã kết bạn 6 ký tự để đưa cho bạn bè. Tiến độ lưu trên máy và một bản ở D1 (cột `data` của bảng `users`)
 - 4 giọng đọc: nam hoặc nữ, Anh Mỹ hoặc Anh Anh, phiên âm đổi theo giọng

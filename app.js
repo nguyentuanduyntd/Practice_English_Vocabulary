@@ -23,16 +23,20 @@ function save() {
 }
 
 /* ---------- Khóa level: me.level là level đang xem, me.open là level cao nhất đã mở ---------- */
+// shortcut: đang phát triển nên mở hết level cho mọi người, đổi thành true khi ra mắt chính thức
+const LOCK_LEVELS = false;
 const NAMES = Object.keys(LEVELS);
 const progressOf = lv => levelProgress(LEVELS[lv], GRAMMAR[lv] ?? [], me);
-const isOpen = lv => NAMES.indexOf(lv) <= NAMES.indexOf(me.open);
+const isOpen = lv => !LOCK_LEVELS || NAMES.indexOf(lv) <= NAMES.indexOf(me.open);
 const nextLevel = () => NAMES[NAMES.indexOf(me.open) + 1];
 // Hồ sơ có từ trước khi có khóa: mở tới level cao nhất đang xem hoặc đã học dở, để không ai mất chỗ đang học.
 if (me && !LEVELS[me.open]) me.open = NAMES.findLast(lv => lv === me.level || progressOf(lv).words || progressOf(lv).done);
+// Đang đứng ở level còn khóa (vào từ lúc chưa bật khóa): về level cao nhất đã mở.
+if (me && !isOpen(me.level)) me.level = me.open;
 // Học hết level đang mở thì mở level kế tiếp và trả về tên nó.
 function unlock() {
   const next = nextLevel();
-  if (!next || !progressOf(me.open).finished) return '';
+  if (!LOCK_LEVELS || !next || !progressOf(me.open).finished) return '';
   me.open = next;
   save();
   return next;
@@ -189,7 +193,7 @@ function setup() {
       <div class="levels">
         ${NAMES.map(lv => `<button type="button" data-level="${lv}">${lv}</button>`).join('')}
       </div>
-      <p>Học hết level bạn chọn thì level cao hơn mới mở.</p>
+      ${LOCK_LEVELS ? '<p>Học hết level bạn chọn thì level cao hơn mới mở.</p>' : ''}
       <button type="button" class="plain">Quay lại</button>`, 'setup', COLORS[1]);
     $('.plain').onclick = who;
     app.querySelectorAll('[data-level]').forEach(b => b.onclick = () => {
