@@ -37,3 +37,28 @@ export function pickOptions(word, topicWords) {
 
 const clean = s => s.toLowerCase().replace(/[\s-]+/g, ' ').trim();
 export const isRight = (typed, word) => clean(typed) === clean(word.en);
+
+/* ---------- Ngữ pháp ---------- */
+const sentenceTiles = en => en.replace(/[.?!]$/, '').split(' ').map((w, i) => (i || /^I\b/.test(w) ? w : w.toLowerCase()));
+export const isOrdered = (tiles, sentence) => tiles.join(' ') === sentenceTiles(sentence.en).join(' ');
+
+// Mỗi luật: xem, rồi điền ngay 1 câu. Sau đó mỗi luật thêm 1 câu, cuối cùng xếp 4 câu. imageOf: từ -> ảnh.
+export function buildGrammar(grammar, imageOf) {
+  const fill = ([word, text, vi]) => {
+    const [, before, choices, after] = text.match(/^(.*)\{(.+)\}(.*)$/);
+    const options = choices.split('|');
+    return { type: 'fill', word: { en: before + options[0] + after, vi, img: imageOf(word), before, after, answer: options[0], options: shuffle(options) } };
+  };
+  const steps = [], later = [];
+  for (const rule of grammar.rules) {
+    const [now, next] = shuffle(rule.fill);
+    steps.push({ type: 'rule', word: { en: rule.en, vi: rule.vi, note: rule.note, img: imageOf(rule.word) } }, fill(now));
+    later.push(fill(next));
+  }
+  const order = shuffle(grammar.order).slice(0, 4).map(([word, en, vi]) => {
+    let tiles;
+    do tiles = shuffle(sentenceTiles(en)); while (isOrdered(tiles, { en }));
+    return { type: 'order', word: { en, vi, img: imageOf(word), tiles } };
+  });
+  return [...steps, ...shuffle(later), ...order];
+}

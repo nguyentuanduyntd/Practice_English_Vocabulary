@@ -1,13 +1,16 @@
-"""Tạo giọng đọc mp3 cho mọi từ trong words.js, đọc theo đúng phiên âm ghi ở đó.
+"""Tạo giọng đọc mp3 cho mọi từ trong words.js (đọc theo đúng phiên âm ghi ở đó)
+và mọi câu trong sentences.js (1 giọng Mỹ, 1 giọng Anh).
 
 pip install kokoro-onnx soundfile
 Tải kokoro-v1.0.onnx và voices-v1.0.bin từ
 https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
 
-python tools/voices.py <thư mục chứa 2 file trên> [us-f us-m uk-f uk-m]
+python tools/voices.py <thư mục chứa 2 file trên> [us-f us-m uk-f uk-m cau-us cau-uk]
 File đã có thì bỏ qua; muốn tạo lại thì xóa file đó trước.
 """
+import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +22,7 @@ from kokoro_onnx import Kokoro
 ROOT = Path(__file__).resolve().parent.parent
 # Chọn theo điểm nhận dạng trên các từ ngắn; nhiều giọng khác của Kokoro thêm tiếng "ờ" trước từ đơn.
 SPEAKER = {"us-f": "af_kore", "us-m": "am_puck", "uk-f": "bf_lily", "uk-m": "bm_fable"}
+SENTENCE_SPEAKER = {"cau-us": SPEAKER["us-f"], "cau-uk": SPEAKER["uk-m"]}
 VOWELS = "aæɑɒɔəɛɜɪiuʊʌeAIOQWY"
 
 
@@ -53,6 +57,18 @@ def tidy(audio):
     return np.concatenate([np.zeros(1200, audio.dtype), audio])
 
 
+def sentence_phonemes(kokoro, text, accent, words):
+    lang = f"en-{'us' if accent == 'us' else 'gb'}"
+    s = kokoro.tokenizer.phonemize(text, lang)
+    if accent == "uk":  # espeak đọc fast, grass theo giọng miền Bắc; sửa về ɑː như phiên âm trong words.js
+        for w in re.findall(r"[a-z]+", text.lower()):
+            us, uk = words.get(w, ("", ""))
+            if "æ" in us and "ɑː" in uk:
+                bad = kokoro.tokenizer.phonemize(w, lang).strip("ˈˌ ")
+                s = s.replace(bad, bad.replace("a", "ɑː"))
+    return s
+
+
 if __name__ == "__main__":
     models = Path(sys.argv[1])
     options = ort.SessionOptions()
@@ -61,7 +77,20 @@ if __name__ == "__main__":
     kokoro = Kokoro.from_session(session, str(models / "voices-v1.0.bin"))
     text = (ROOT / "words.js").read_text(encoding="utf-8")
     words = re.findall(r"^([^#\n|/]+?) \|[^|\n]+\| (/[^/]+/) \| (/[^/]+/) \|", text, re.M)
-    for voice in sys.argv[2:] or SPEAKER:
+    for voice in sys.argv[2:] or [*SPEAKER, *SENTENCE_SPEAKER]:
+        if voice in SENTENCE_SPEAKER:
+            accent = voice[-2:]
+            js = "Promise.all([import('./sentences.js'),import('./words.js')]).then(([s,w])=>console.log(JSON.stringify(s.SPOKEN.map(en=>[en,w.audio({en},process.argv[1])]))))"
+            clips = json.loads(subprocess.run(["node", "-e", js, accent], cwd=ROOT, capture_output=True, check=True, encoding="utf-8").stdout)
+            for text, file in clips:
+                path = ROOT / file
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if not path.exists():
+                    phonemes = sentence_phonemes(kokoro, text, accent, {en: (us, uk) for en, us, uk in words})
+                    audio, rate = kokoro.create(phonemes, voice=SENTENCE_SPEAKER[voice], speed=0.9, is_phonemes=True, trim=False)
+                    sf.write(path, tidy(audio), rate, format="MP3")
+            print(voice, len(clips), "câu", flush=True)
+            continue
         accent = voice[:2]
         out = ROOT / "audio" / voice
         out.mkdir(parents=True, exist_ok=True)

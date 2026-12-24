@@ -4,6 +4,7 @@ Web học từ vựng tiếng Anh theo chủ đề, dành cho người Việt. T
 
 - 6 level (A1 đến C2), 24 chủ đề, 2.400 từ (mỗi chủ đề 100), mỗi từ có một ảnh minh họa
 - Mỗi từ luyện 3 cách: nhìn ảnh chọn từ, nghe chọn ảnh, viết lại từ
+- Câu ví dụ và bài ngữ pháp (điền chỗ trống, xếp câu): ở mục riêng, đang có 4 bài A1, dữ liệu trong `sentences.js`
 - 4 giọng đọc: nam hoặc nữ, Anh Mỹ hoặc Anh Anh, phiên âm đổi theo giọng
 - Tên, avatar và tiến độ lưu trong trình duyệt, không cần tài khoản
 

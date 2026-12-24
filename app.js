@@ -1,5 +1,6 @@
 import { LEVELS, AVATARS, VOICES, audio, img } from './words.js';
-import { buildLesson, pickOptions, isRight } from './lesson.js';
+import { buildLesson, buildGrammar, pickOptions, isRight, isOrdered } from './lesson.js';
+import { SENTENCES, GRAMMAR } from './sentences.js';
 
 const app = document.getElementById('app');
 const card = document.getElementById('card');
@@ -61,13 +62,21 @@ const wordCard = w => `
   <h1 tabindex="-1" lang="en">${w.en}</h1>
   <p class="ipa" lang="en">${ipa(w)}</p>
   <p class="meaning">${w.vi}</p>
-  ${listenButtons()}`;
+  ${listenButtons()}
+  ${SENTENCES[w.en] ? `<button type="button" class="example"><b lang="en">${SENTENCES[w.en].en}</b><span>${SENTENCES[w.en].vi}</span>${ICON.speaker}</button>` : ''}`;
+// "two cats" thì hiện 2 sticker, "some apples" hiện 3, để số nhiều nhìn là thấy.
+const COUNT = { two: 2, three: 3, four: 4, five: 5 };
+const pictures = w => {
+  const n = COUNT[w.en.split(' ').find(x => COUNT[x])] ?? (/\bsome \w+s\b/.test(w.en) ? 3 : 1);
+  return `<div class="pictures">${sticker(w.img).repeat(n)}</div>`;
+};
 const wireCards = words => app.querySelectorAll('[data-word]').forEach(b => {
   b.onclick = () => openCard(words.find(w => w.en === b.dataset.word));
 });
-const wireListen = (root, word) => root.querySelectorAll('[data-say]').forEach(b => {
-  b.onclick = () => speak(word, +b.dataset.say);
-});
+const wireListen = (root, word) => {
+  root.querySelectorAll('[data-say]').forEach(b => b.onclick = () => speak(word, +b.dataset.say));
+  root.querySelectorAll('.example').forEach(b => b.onclick = () => speak(SENTENCES[word.en]));
+};
 
 function show(html, cls, color = '') {
   app.className = cls;
@@ -141,8 +150,9 @@ function currentPage(words) {
   const start = Math.max(0, words.findIndex(w => !me.learned[w.en]));
   return words.slice(start - start % PAGE).slice(0, PAGE);
 }
-function album() {
-  const topics = LEVELS[me.level];
+// Khung chung của hai mục Từ vựng và Ngữ pháp; page là hash của mục.
+function home(page, sheets) {
+  const tab = (hash, icon, label) => `<a href="#${hash}" ${hash === page ? 'aria-current="page"' : ''}>${sticker(img(icon))}${label}</a>`;
   show(`
     <header>
       <a class="me" href="#ho-so" aria-label="Sửa hồ sơ">${sticker(img(me.avatar))}<h1 tabindex="-1"></h1></a>
@@ -152,8 +162,24 @@ function album() {
     <nav class="tabs" aria-label="Level">
       ${Object.keys(LEVELS).map(lv => `<button type="button" aria-pressed="${lv === me.level}">${lv}</button>`).join('')}
     </nav>
-    <div class="sheets">
-      ${topics.map((t, i) => {
+    <div class="sheets">${sheets}</div>
+    <nav class="menu" aria-label="Mục học">
+      ${tab('', '🃏', 'Từ vựng')}
+      ${tab('ngu-phap', '🧩', 'Ngữ pháp')}
+    </nav>`, 'album');
+  $('header h1').textContent = me.name;
+  $('.gear').onclick = openSettings;
+  app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    me.level = b.textContent;
+    save();
+    route();
+    $('.tabs [aria-pressed=true]').focus();
+  });
+}
+
+function album() {
+  const topics = LEVELS[me.level];
+  home('', topics.map((t, i) => {
         const have = countLearned(t.words);
         return `
         <section class="sheet" style="--sheet:${COLORS[i]}">
@@ -161,17 +187,25 @@ function album() {
           ${stickerGrid(currentPage(t.words))}
           <a class="main" href="#hoc/${i}" aria-label="${have === t.words.length ? 'Ôn lại' : 'Học'} ${t.vi}">${have === t.words.length ? 'Ôn lại' : 'Học'}</a>
         </section>`;
-      }).join('')}
-    </div>`, 'album');
-  $('header h1').textContent = me.name;
-  $('.gear').onclick = openSettings;
-  app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-    me.level = b.textContent;
-    save();
-    album();
-    $('.tabs [aria-pressed=true]').focus();
-  });
+  }).join(''));
   wireCards(topics.flatMap(t => t.words));
+}
+
+const ALL_WORDS = Object.values(LEVELS).flat().flatMap(t => t.words);
+const imageOf = en => ALL_WORDS.find(w => w.en === en).img;
+function grammarHome() {
+  const lessons = GRAMMAR[me.level] ?? [];
+  home('ngu-phap', lessons.map((g, i) => {
+    const label = me.grammar?.[g.name] ? 'Ôn lại' : 'Học';
+    return `
+        <section class="sheet" style="--sheet:${COLORS[i % 4]}">
+          <h2>${g.name}</h2>
+          <ul class="patterns">
+            ${g.rules.map(r => `<li>${pictures({ en: r.en, img: imageOf(r.word) })}<b lang="en">${r.en}</b></li>`).join('')}
+          </ul>
+          <a class="main" href="#ngu-phap/${i}" aria-label="${label} ${g.name}">${label}</a>
+        </section>`;
+  }).join('') || `<p class="none">${sticker(img('🧩'), '', 'empty')}Level ${me.level} chưa có bài ngữ pháp.</p>`);
 }
 
 function topicPage(index) {
@@ -184,7 +218,7 @@ function topicPage(index) {
       <h1 tabindex="-1" lang="en">${topic.en}</h1>
       <p class="total"><b>${have}</b>/${topic.words.length}</p>
     </header>
-    ${stickerGrid(topic.words)}
+    ${stickerGrid(topic.words).replaceAll('<img', '<img loading="lazy"')}
     <div class="bar">
       ${have ? `<a class="main alt" href="#on/${index}">Ôn lại</a>` : ''}
       ${have < topic.words.length ? `<a class="main" href="#hoc/${index}">Học</a>` : ''}
@@ -196,7 +230,7 @@ const stickerGrid = (words, fresh = []) => `
   <div class="grid">
     ${words.map(w => me.learned[w.en]
       ? `<button type="button" data-word="${w.en}" lang="en" class="${fresh.includes(w) ? 'slap' : ''}" style="--n:${fresh.indexOf(w)}">${sticker(w.img, w.en)}</button>`
-      : `<span>${sticker(w.img, '', 'empty')}</span>`).join('').replaceAll('<img', '<img loading="lazy"')}
+      : `<span>${sticker(w.img, '', 'empty')}</span>`).join('')}
   </div>`;
 
 function openCard(word) {
@@ -239,15 +273,51 @@ card.onclick = e => { if (e.target === card) card.close(); };
 function lesson(index, wantReview) {
   const topic = LEVELS[me.level][index];
   if (!topic) return go('');
-  const color = COLORS[index];
   const { review, words, steps } = buildLesson(topic.words, me.learned, wantReview);
+  play(steps, topic.words, COLORS[index], '', () => {
+    const more = topic.words.some(w => !me.learned[w.en]);
+    show(`
+      ${sticker(img(me.avatar), '', 'hero pop')}
+      <h1 tabindex="-1">${review ? 'Ôn xong!' : `Thêm ${words.length} sticker!`}</h1>
+      ${stickerGrid(words, words)}
+      <div class="ends">
+        ${more ? '<button type="button" class="main" id="more">Học tiếp</button>' : ''}
+        <a class="${more ? 'plain' : 'main'}" href="#">Về album</a>
+      </div>`, 'finish', COLORS[index]);
+    if (more) $('#more').onclick = () => lesson(index);
+    wireCards(words);
+  });
+}
+
+function grammar(index) {
+  const rules = GRAMMAR[me.level]?.[index];
+  if (!rules) return go('ngu-phap');
+  const color = COLORS[index % 4];
+  play(buildGrammar(rules, imageOf), [], color, 'ngu-phap', () => {
+    me.grammar = { ...me.grammar, [rules.name]: 1 };
+    save();
+    show(`
+      ${sticker(img(me.avatar), '', 'hero pop')}
+      <h1 tabindex="-1">Xong!</h1>
+      <ul class="recap">${rules.rules.map(r => `<li><b lang="en">${r.en}</b> ${r.note}</li>`).join('')}</ul>
+      <div class="ends">
+        <a class="main" href="#ngu-phap">Về Ngữ pháp</a>
+        <button type="button" class="plain" id="again">Làm lại</button>
+      </div>`, 'finish', color);
+    $('#again').onclick = () => grammar(index);
+  });
+}
+
+// Chạy lần lượt các bước; bước sai quay lại cuối hàng.
+function play(steps, topicWords, color, exit, finish) {
   const queue = [...steps];
   let done = 0;
 
   function next() {
     if (!queue.length) return finish();
     const { type, word } = queue[0];
-    const choice = type === 'look' || type === 'listen';
+    const choice = ['look', 'listen', 'fill'].includes(type);
+    const solution = word.answer ?? word.en;
     const body = {
       meet: () => wordCard(word),
       look: () => `
@@ -266,38 +336,71 @@ function lesson(index, wantReview) {
           <input data-focus lang="en" aria-label="Từ tiếng Anh" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" required
             placeholder="${word.en.replace(/\S/g, '_').split('').join(' ')}">
         </form>`,
+      rule: () => `
+        ${pictures(word)}
+        <h1 tabindex="-1" lang="en">${word.en}</h1>
+        <p class="meaning">${word.vi}</p>
+        <p class="note">${word.note}</p>
+        ${listenButtons()}`,
+      fill: () => `
+        <h1 tabindex="-1">Chọn từ đúng</h1>
+        ${pictures(word)}
+        <p class="sentence" lang="en">${word.before}<span class="blank" aria-label="chỗ trống"></span>${word.after}</p>
+        <p class="meaning">${word.vi}</p>`,
+      order: () => `
+        <h1 tabindex="-1">Xếp thành câu</h1>
+        ${pictures(word)}
+        <p class="meaning">${word.vi}</p>
+        <div class="line" role="group" aria-label="Câu của bạn" lang="en"></div>
+        <div class="tiles" role="group" aria-label="Các từ" lang="en">${word.tiles.map(t => `<button type="button">${t}</button>`).join('')}</div>`,
     }[type]();
 
     show(`
       <div class="top">
-        <a href="#" class="close" aria-label="Thoát bài học">${ICON.close}</a>
+        <a href="#${exit}" class="close" aria-label="Thoát bài học">${ICON.close}</a>
         <progress max="${done + queue.length}" value="${done}" aria-label="Tiến độ"></progress>
       </div>
       <div class="step ${type}">
         ${body}
-        ${choice ? `<div class="options">${pickOptions(word, topic.words).map(o => `
-          <button type="button" data-option="${o.en}">${type === 'look' ? `<span lang="en">${o.en}</span>` : `${sticker(o.img)}<small>${o.vi}</small>`}</button>`).join('')}</div>` : ''}
+        ${choice ? `<div class="options">${(type === 'fill' ? word.options.map(en => ({ en })) : pickOptions(word, topicWords)).map(o => `
+          <button type="button" data-option="${o.en}">${type !== 'listen' ? `<span lang="en">${o.en}</span>` : `${sticker(o.img)}<small>${o.vi}</small>`}</button>`).join('')}</div>` : ''}
       </div>
       <div class="foot" aria-live="polite">
-        ${type === 'meet' ? '<button type="button" class="main" data-focus>Tiếp</button>' : ''}
+        ${type === 'meet' || type === 'rule' ? '<button type="button" class="main" data-focus>Tiếp</button>' : ''}
+        ${type === 'order' ? '<button type="button" class="main" id="check" disabled>Kiểm tra</button>' : ''}
         ${type === 'write' ? '<button class="main" form="write">Kiểm tra</button>' : ''}
       </div>`, 'lesson', color);
     wireListen(app, word);
 
-    if (type === 'meet' || type === 'listen') speak(word);
-    if (type === 'meet') $('.foot .main').onclick = () => { queue.shift(); done++; next(); };
+    if (['meet', 'listen', 'rule'].includes(type)) speak(word);
+    if (type === 'meet' || type === 'rule') $('.foot .main').onclick = () => { queue.shift(); done++; next(); };
     if (type === 'listen') $('#deaf').onclick = e => {
       e.target.outerHTML = `<p class="ipa" lang="en">${ipa(word)}</p>`;
     };
     if (choice) app.querySelectorAll('[data-option]').forEach(b => b.onclick = () => {
-      const right = b.dataset.option === word.en;
+      const right = b.dataset.option === solution;
       app.querySelectorAll('[data-option]').forEach(o => {
         o.disabled = true;
-        if (o.dataset.option === word.en) o.classList.add('right');
+        if (o.dataset.option === solution) o.classList.add('right');
       });
       if (!right) b.classList.add('wrong');
+      if (type === 'fill') $('.blank').textContent = solution;
       answer(right);
     });
+    if (type === 'order') {
+      const line = $('.line'), tiles = $('.tiles'), check = $('#check');
+      app.querySelectorAll('.tiles button').forEach(b => b.onclick = () => {
+        (b.parentElement === tiles ? line : tiles).append(b);
+        check.disabled = tiles.childElementCount > 0;
+        b.focus({ preventScroll: true });
+      });
+      check.onclick = () => {
+        const right = isOrdered([...line.children].map(b => b.textContent), word);
+        line.classList.add(right ? 'right' : 'wrong');
+        line.querySelectorAll('button').forEach(b => b.disabled = true);
+        answer(right);
+      };
+    }
     if (type === 'write') $('#write').onsubmit = e => {
       e.preventDefault();
       const input = $('#write input');
@@ -320,25 +423,12 @@ function lesson(index, wantReview) {
     foot.classList.add('answered', right ? 'good' : 'bad');
     foot.innerHTML = `
       ${sticker(img(me.avatar))}
-      <p>${right ? 'Đúng rồi!' : 'Chưa đúng.'} <b lang="en">${step.word.en}</b><span>${step.word.vi}</span></p>
+      <p>${right ? 'Đúng rồi!' : 'Chưa đúng.'} <b lang="en" class="${step.word.ipa ? '' : 'long'}">${step.word.en}</b><span>${step.word.vi}</span></p>
       <button type="button" class="main">Tiếp</button>`;
     foot.querySelector('button').onclick = next;
     foot.querySelector('button').focus({ preventScroll: true });
   }
 
-  function finish() {
-    const more = topic.words.some(w => !me.learned[w.en]);
-    show(`
-      ${sticker(img(me.avatar), '', 'hero pop')}
-      <h1 tabindex="-1">${review ? 'Ôn xong!' : `Thêm ${words.length} sticker!`}</h1>
-      ${stickerGrid(words, words)}
-      <div class="ends">
-        ${more ? '<button type="button" class="main" id="more">Học tiếp</button>' : ''}
-        <a class="${more ? 'plain' : 'main'}" href="#">Về album</a>
-      </div>`, 'finish', color);
-    if (more) $('#more').onclick = () => lesson(index);
-    wireCards(words);
-  }
   next();
 }
 
@@ -354,6 +444,7 @@ function route() {
   if (!me || page === 'ho-so') setup();
   else if (page === 'hoc') lesson(+arg);
   else if (page === 'on') lesson(+arg, true);
+  else if (page === 'ngu-phap') arg ? grammar(+arg) : grammarHome();
   else if (page === 'chu-de') topicPage(+arg);
   else album();
 }

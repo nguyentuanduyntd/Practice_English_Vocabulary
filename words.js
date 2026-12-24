@@ -2445,7 +2445,10 @@ export const img = emoji =>
 
 // Giọng đọc: thư mục trong audio/. Nữ đứng trước nam.
 export const VOICES = ['us-f', 'us-m', 'uk-f', 'uk-m'];
-export const audio = (word, voice) => `audio/${voice}/${word.en.replaceAll(' ', '-')}.mp3`;
+// Từ có đủ 4 giọng; câu (không có ipa) chỉ có 1 giọng Mỹ và 1 giọng Anh cho nhẹ.
+export const audio = (word, voice) => word.ipa
+  ? `audio/${voice}/${word.en.replaceAll(' ', '-')}.mp3`
+  : `audio/cau-${voice.slice(0, 2)}/${word.en.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')}.mp3`;
 
 // { A1: [{ en, vi, words: [{ en, vi, ipa: { us, uk }, img }] }], A2: … }
 export const LEVELS = {};
