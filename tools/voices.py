@@ -1,5 +1,5 @@
 """Tạo giọng đọc mp3 cho mọi từ trong words.js (đọc theo đúng phiên âm ghi ở đó)
-và mọi câu trong sentences.js (1 giọng Mỹ, 1 giọng Anh).
+và mọi câu trong sentences.js, grammar.js (1 giọng Mỹ, 1 giọng Anh).
 
 pip install kokoro-onnx soundfile
 Tải kokoro-v1.0.onnx và voices-v1.0.bin từ
@@ -60,6 +60,10 @@ def tidy(audio):
 def sentence_phonemes(kokoro, text, accent, words):
     lang = f"en-{'us' if accent == 'us' else 'gb'}"
     s = kokoro.tokenizer.phonemize(text, lang)
+    # espeak hay nhầm loại từ: live, lives, close trong các câu này luôn là động từ, và "used to" đọc là /juːs tə/.
+    s = re.sub(r"\blˈaɪv", "lˈɪv", s)
+    s = re.sub(r"kl(ˈ?)(oʊ|əʊ)s\b", r"kl\1\2z", s)
+    s = re.sub(r"jˈuːzd?(?= ?t[əʊu])", "jˈuːs", s)
     if accent == "uk":  # espeak đọc fast, grass theo giọng miền Bắc; sửa về ɑː như phiên âm trong words.js
         for w in re.findall(r"[a-z]+", text.lower()):
             us, uk = words.get(w, ("", ""))
@@ -80,7 +84,7 @@ if __name__ == "__main__":
     for voice in sys.argv[2:] or [*SPEAKER, *SENTENCE_SPEAKER]:
         if voice in SENTENCE_SPEAKER:
             accent = voice[-2:]
-            js = "Promise.all([import('./sentences.js'),import('./words.js')]).then(([s,w])=>console.log(JSON.stringify(s.SPOKEN.map(en=>[en,w.audio({en},process.argv[1])]))))"
+            js = "Promise.all([import('./grammar.js'),import('./words.js')]).then(([s,w])=>console.log(JSON.stringify(s.SPOKEN.map(en=>[en,w.audio({en},process.argv[1])]))))"
             clips = json.loads(subprocess.run(["node", "-e", js, accent], cwd=ROOT, capture_output=True, check=True, encoding="utf-8").stdout)
             for text, file in clips:
                 path = ROOT / file

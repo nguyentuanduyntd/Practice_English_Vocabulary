@@ -38,27 +38,65 @@ export function pickOptions(word, topicWords) {
 const clean = s => s.toLowerCase().replace(/[\s-]+/g, ' ').trim();
 export const isRight = (typed, word) => clean(typed) === clean(word.en);
 
+// Đã học được bao nhiêu trong một level. finished: thuộc hết từ và xong hết bài ngữ pháp, lúc đó mới mở level kế tiếp.
+export function levelProgress(topics, lessons, { learned, grammar = {} }) {
+  const all = topics.flatMap(t => t.words);
+  const words = all.filter(w => learned[w.en]).length;
+  const done = lessons.filter(g => grammar[g.name]).length;
+  return { words, allWords: all.length, done, allLessons: lessons.length, finished: words === all.length && done === lessons.length };
+}
+
+// Kim cương: mỗi ngày vào học được tặng một lần, thêm một người bạn được 25, học xong một bài mới tốn 1.
+// got và spent chỉ tăng nên gộp hai máy bằng số lớn hơn là đúng. gift là ngày nhận quà gần nhất, dạng "2026-12-24".
+// shortcut: quà ngày tính theo đồng hồ của máy người học nên gian lận được, chuyển lên server khi kim cương đổi được thứ có giá trị
+export const DAILY_GEMS = 10;
+export const FRIEND_GEMS = 25;
+export const gemsOf = ({ got, spent, friends }) => got - spent + friends.length * FRIEND_GEMS;
+export const claimDaily = ({ got, gift }, today) => (today > gift ? { got: got + DAILY_GEMS, gift: today } : null);
+
+// Gộp tiến độ của hai máy dùng chung một hồ sơ: không mất từ hay bài đã học ở máy nào, tên và avatar lấy bản sửa sau.
+export function mergeProgress(a, b) {
+  const { name, avatar, edited } = b.edited > a.edited ? b : a;
+  const max = key => (b[key] > a[key] ? b[key] : a[key]);
+  return {
+    name, avatar, edited, open: max('open'), got: max('got'), spent: max('spent'), gift: max('gift'),
+    learned: { ...a.learned, ...b.learned }, grammar: { ...a.grammar, ...b.grammar },
+  };
+}
+
 /* ---------- Ngữ pháp ---------- */
-const sentenceTiles = en => en.replace(/[.?!]$/, '').split(' ').map((w, i) => (i || /^I\b/.test(w) ? w : w.toLowerCase()));
+// Giữ chữ hoa ở từ đầu, để câu đảo được như "Today I…" không thành cách xếp thứ hai.
+const sentenceTiles = en => en.replace(/[.?!]$/, '').split(' ');
 export const isOrdered = (tiles, sentence) => tiles.join(' ') === sentenceTiles(sentence.en).join(' ');
 
-// Mỗi luật: xem, rồi điền ngay 1 câu. Sau đó mỗi luật thêm 1 câu, cuối cùng xếp 4 câu. imageOf: từ -> ảnh.
+// imageOf: từ -> ảnh.
+function fillStep([word, text, vi], imageOf) {
+  const [, before, choices, after] = text.match(/^(.*)\{(.+)\}(.*)$/);
+  const options = choices.split('|');
+  return { type: 'fill', word: { en: before + options[0] + after, vi, img: imageOf(word), before, after, answer: options[0], options: shuffle(options) } };
+}
+function orderStep([word, en, vi], imageOf) {
+  let tiles;
+  do tiles = shuffle(sentenceTiles(en)); while (isOrdered(tiles, { en }));
+  return { type: 'order', word: { en, vi, img: imageOf(word), tiles } };
+}
+
+// Mỗi luật: xem, rồi điền ngay 1 câu. Sau đó mỗi luật thêm 1 câu, cuối cùng xếp 4 câu.
 export function buildGrammar(grammar, imageOf) {
-  const fill = ([word, text, vi]) => {
-    const [, before, choices, after] = text.match(/^(.*)\{(.+)\}(.*)$/);
-    const options = choices.split('|');
-    return { type: 'fill', word: { en: before + options[0] + after, vi, img: imageOf(word), before, after, answer: options[0], options: shuffle(options) } };
-  };
   const steps = [], later = [];
   for (const rule of grammar.rules) {
     const [now, next] = shuffle(rule.fill);
-    steps.push({ type: 'rule', word: { en: rule.en, vi: rule.vi, note: rule.note, img: imageOf(rule.word) } }, fill(now));
-    later.push(fill(next));
+    steps.push({ type: 'rule', word: { en: rule.en, vi: rule.vi, note: rule.note, img: imageOf(rule.word) } }, fillStep(now, imageOf));
+    later.push(fillStep(next, imageOf));
   }
-  const order = shuffle(grammar.order).slice(0, 4).map(([word, en, vi]) => {
-    let tiles;
-    do tiles = shuffle(sentenceTiles(en)); while (isOrdered(tiles, { en }));
-    return { type: 'order', word: { en, vi, img: imageOf(word), tiles } };
-  });
-  return [...steps, ...shuffle(later), ...order];
+  return [...steps, ...shuffle(later), ...shuffle(grammar.order).slice(0, 4).map(o => orderStep(o, imageOf))];
+}
+
+// Ôn cả level: 10 câu điền và 5 câu xếp, mỗi câu lấy từ một bài khác nhau.
+export function buildGrammarReview(lessons, imageOf) {
+  const any = list => list[Math.floor(Math.random() * list.length)];
+  return [
+    ...shuffle(lessons).slice(0, 10).map(g => fillStep(any(any(g.rules).fill), imageOf)),
+    ...shuffle(lessons).slice(0, 5).map(g => orderStep(any(g.order), imageOf)),
+  ];
 }

@@ -1,6 +1,7 @@
 import { LEVELS, AVATARS, VOICES, audio, img } from './words.js';
-import { buildLesson, buildGrammar, pickOptions, isRight, isOrdered } from './lesson.js';
-import { SENTENCES, GRAMMAR } from './sentences.js';
+import { buildLesson, buildGrammar, buildGrammarReview, levelProgress, claimDaily, DAILY_GEMS, FRIEND_GEMS, gemsOf, mergeProgress, pickOptions, isRight, isOrdered } from './lesson.js';
+import { SENTENCES } from './sentences.js';
+import { GRAMMAR } from './grammar.js';
 import { API } from './api.js';
 
 const app = document.getElementById('app');
@@ -9,25 +10,60 @@ const COLORS = ['#ffd369', '#8cc9ea', '#b5d98a', '#ffb585'];
 
 /* ---------- Lưu trên máy ---------- */
 const KEY = 'dan-tu';
+// greeted: số bạn đã được báo tặng kim cương trên máy này.
+const BLANK = { learned: {}, grammar: {}, got: 0, spent: 0, gift: '', edited: 0, code: '', friend: '', friends: [], greeted: 0 };
 let me = null;
 try {
   const saved = JSON.parse(localStorage.getItem(KEY));
-  if (saved?.name && LEVELS[saved.level] && AVATARS.includes(saved.avatar)) me = { learned: {}, ...saved };
+  if (saved?.name && LEVELS[saved.level] && AVATARS.includes(saved.avatar)) me = { ...BLANK, ...saved };
   if (me && !VOICES.includes(me.voice)) me.voice = VOICES[0];
 } catch { /* chưa có hoặc hỏng: coi như người mới */ }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { /* trình duyệt chặn lưu: vẫn học được phiên này */ }
 }
 
-// Báo tên và số từ đã thuộc cho trang quản lý. Tiến độ chi tiết vẫn chỉ nằm trên máy người học.
-function sync() {
+/* ---------- Khóa level: me.level là level đang xem, me.open là level cao nhất đã mở ---------- */
+const NAMES = Object.keys(LEVELS);
+const progressOf = lv => levelProgress(LEVELS[lv], GRAMMAR[lv] ?? [], me);
+const isOpen = lv => NAMES.indexOf(lv) <= NAMES.indexOf(me.open);
+const nextLevel = () => NAMES[NAMES.indexOf(me.open) + 1];
+// Hồ sơ có từ trước khi có khóa: mở tới level cao nhất đang xem hoặc đã học dở, để không ai mất chỗ đang học.
+if (me && !LEVELS[me.open]) me.open = NAMES.findLast(lv => lv === me.level || progressOf(lv).words || progressOf(lv).done);
+// Học hết level đang mở thì mở level kế tiếp và trả về tên nó.
+function unlock() {
+  const next = nextLevel();
+  if (!next || !progressOf(me.open).finished) return '';
+  me.open = next;
+  save();
+  return next;
+}
+
+/* ---------- Máy chủ: giữ một bản tiến độ để mở lại được ở máy khác ---------- */
+async function api(path, body) {
+  const res = await fetch(`${API}/api/${path}`, { method: 'POST', keepalive: true, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
+  return data;
+}
+const why = e => e.status ? e.message : 'Chưa kết nối được, thử lại nhé.';
+// Những gì đang hiện trên album và hồ sơ, để biết có phải vẽ lại không.
+const visible = () => JSON.stringify([me.name, me.avatar, me.open, gemsOf(me), Object.keys(me.learned).length, Object.keys(me.grammar).length,
+  app.classList.contains('profile') && [me.code, me.friends]]);
+function adopt({ state = me, ...codes }) {
+  const before = visible();
+  Object.assign(me, mergeProgress(me, state), codes);
+  save();
+  if (visible() !== before && app.classList.contains('album')) render();
+}
+// Gửi tiến độ, nhận về bản đã gộp với máy khác. Mất mạng thì vẫn học bình thường, lần sau gửi lại.
+async function sync() {
   if (!me.id) { me.id = crypto.randomUUID(); save(); }
-  const { id, name, avatar, level, learned, grammar = {} } = me;
-  fetch(`${API}/api/me`, {
-    method: 'POST',
-    keepalive: true,
-    body: JSON.stringify({ id, name, avatar, level, learned: Object.keys(learned).length, grammar: Object.keys(grammar).length }),
-  }).catch(() => {}); // mất mạng hoặc nơi chạy không có API: vẫn học bình thường, lần sau gửi lại
+  const { id, name, avatar, edited, open, got, spent, gift, learned, grammar } = me;
+  try {
+    const res = await api('me', { id, name, avatar, edited, open, got, spent, gift, learned, grammar });
+    if (me.id === id) adopt(res); // khác nghĩa là đã đổi sang hồ sơ khác trong lúc chờ
+    return true;
+  } catch { return false; }
 }
 
 /* ---------- Âm thanh ---------- */
@@ -61,7 +97,9 @@ const sticker = (src, alt = '', cls = '') => `<img class="sticker ${cls}" src="$
 const ICON = {
   speaker: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.2a8 8 0 0 1 0 11.6" fill="none"/></svg>',
   gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" fill="none"/><circle cx="16" cy="7" r="2.6" fill="none"/><circle cx="8" cy="17" r="2.6" fill="none"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none"/></svg>',
   more: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 const listenButtons = () => `
@@ -76,6 +114,8 @@ const wordCard = w => `
   <p class="meaning">${w.vi}</p>
   ${listenButtons()}
   ${SENTENCES[w.en] ? `<button type="button" class="example"><b lang="en">${SENTENCES[w.en].en}</b><span>${SENTENCES[w.en].vi}</span>${ICON.speaker}</button>` : ''}`;
+const GEM = sticker(img('💎'));
+const COST = `<span class="cost">${GEM}1</span>`;
 // "two cats" thì hiện 2 sticker, "some apples" hiện 3, để số nhiều nhìn là thấy.
 const COUNT = { two: 2, three: 3, four: 4, five: 5 };
 const pictures = w => {
@@ -98,9 +138,9 @@ function show(html, cls, color = '') {
   ($('[data-focus]') || $('h1'))?.focus({ preventScroll: true });
 }
 
-/* ---------- Tạo hồ sơ: avatar + tên, rồi level ---------- */
+/* ---------- Tạo hồ sơ: avatar + tên, rồi level. Level chỉ chọn một lần lúc đầu, sau đó phải học để mở ---------- */
 function setup() {
-  const draft = { learned: {}, name: '', avatar: AVATARS[0], level: '', voice: VOICES[0], ...me };
+  const draft = { name: '', avatar: AVATARS[0], ...me };
 
   function who() {
     show(`
@@ -117,9 +157,11 @@ function setup() {
             <label><input class="sr" type="radio" name="avatar" value="${a}" ${a === draft.avatar ? 'checked' : ''}>
             ${sticker(img(a), `Avatar ${i + 1}`)}</label>`).join('')}
         </fieldset>
-        <button class="main">Tiếp</button>
-        <p class="privacy">Người quản lý trang xem được tên và số từ bạn đã thuộc.</p>
+        <button class="main">${me ? 'Xong' : 'Tiếp'}</button>
+        ${me ? '' : '<button type="button" class="plain" id="have">Tôi có mã riêng</button>'}
+        <p class="privacy">Tiến độ được lưu trên máy chủ. Người quản lý và bạn bè xem được tên và số từ bạn đã thuộc.</p>
       </form>`, 'setup', COLORS[0]);
+    if (!me) $('#have').onclick = login;
     const form = $('form');
     form.name.value = draft.name;
     form.onchange = () => {
@@ -134,7 +176,10 @@ function setup() {
       e.preventDefault();
       draft.name = form.name.value.trim();
       if (!draft.name) { form.name.value = ''; form.name.reportValidity(); return; }
-      level();
+      if (!me) return level();
+      Object.assign(me, { name: draft.name, avatar: draft.avatar, edited: Date.now() });
+      save();
+      go('ho-so');
     };
   }
 
@@ -142,17 +187,114 @@ function setup() {
     show(`
       <h1 tabindex="-1">Chọn level</h1>
       <div class="levels">
-        ${Object.keys(LEVELS).map(lv => `<button type="button" data-level="${lv}" aria-pressed="${lv === draft.level}">${lv}</button>`).join('')}
+        ${NAMES.map(lv => `<button type="button" data-level="${lv}">${lv}</button>`).join('')}
       </div>
+      <p>Học hết level bạn chọn thì level cao hơn mới mở.</p>
       <button type="button" class="plain">Quay lại</button>`, 'setup', COLORS[1]);
     $('.plain').onclick = who;
     app.querySelectorAll('[data-level]').forEach(b => b.onclick = () => {
-      me = { ...draft, level: b.dataset.level };
+      me = { ...BLANK, ...draft, edited: Date.now(), voice: VOICES[0], level: b.dataset.level, open: b.dataset.level };
       save();
       go('');
     });
   }
   who();
+}
+
+// Mở hồ sơ có sẵn bằng mã riêng, ở máy mới hoặc thay cho hồ sơ đang mở.
+function login() {
+  show(`
+    <form>
+      ${sticker(img('🔑'), '', 'hero')}
+      <h1 tabindex="-1">Nhập mã riêng</h1>
+      ${codeInput('Mã riêng 12 ký tự', 14)}
+      <button class="main">Mở hồ sơ</button>
+      ${me ? `<p>Chép mã của hồ sơ đang mở để còn quay lại: <b>${dashed(me.code)}</b></p>` : ''}
+      <button type="button" class="plain">Quay lại</button>
+    </form>`, 'setup', COLORS[1]);
+  $('.plain').onclick = render;
+  submitCode(async code => {
+    // Gửi nốt tiến độ của hồ sơ đang mở trước khi thay, để không mất gì.
+    if (me && !await sync()) throw new Error();
+    const { state, ...codes } = await api('login', { code });
+    me = { ...BLANK, voice: me?.voice ?? VOICES[0], ...state, ...codes, level: state.open, greeted: codes.friends.length };
+    save();
+    go('');
+  });
+}
+
+/* ---------- Hồ sơ ---------- */
+const dashed = code => code.replace(/.{4}(?=.)/g, '$&-');
+const codeInput = (label, max) => `
+  <label class="nametag code"><span>${label}</span><input name="code" maxlength="${max}" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" required></label>
+  <p class="error" role="alert"></p>`;
+function submitCode(send) {
+  const form = $('form'), button = form.querySelector('.main'), error = form.querySelector('.error');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    button.disabled = true;
+    error.textContent = '';
+    try { await send(form.code.value); } catch (err) { error.textContent = why(err); }
+    button.disabled = false;
+  };
+}
+const codeBox = code => `<p class="mine"><b>${code}</b><button type="button" class="main alt" data-copy="${code}">Chép</button></p>`;
+function profile() {
+  const news = collect();
+  show(`
+    <header>
+      <a class="close" href="#" aria-label="Về album">${ICON.close}</a>
+      ${gemButton()}
+    </header>
+    <div class="face">
+      ${sticker(img(me.avatar))}
+      <h1 tabindex="-1"></h1>
+      <p><b>${Object.keys(me.learned).length}</b> sticker, level ${me.open}</p>
+      <a class="plain" href="#ho-so/sua">Sửa</a>
+    </div>
+    ${me.code ? `
+    <section class="sheet" style="--sheet:${COLORS[2]}">
+      <h2>Bạn bè</h2>
+      <ul class="friends">${me.friends.map(f => `<li>${sticker(img(f.avatar))}<span></span><b>${f.learned}</b> sticker</li>`).join('')}</ul>
+      <p>Đưa mã này cho bạn của bạn:</p>
+      ${codeBox(me.friend)}
+      <form>
+        ${codeInput('Hoặc nhập mã của bạn ấy', 7)}
+        <button class="main">Kết bạn<span class="cost">${GEM}+${FRIEND_GEMS}</span></button>
+      </form>
+    </section>
+    <section class="sheet" style="--sheet:${COLORS[0]}">
+      <h2>Mã riêng</h2>
+      <p>Nhập mã này ở máy khác để học tiếp. Đừng đưa cho ai.</p>
+      ${codeBox(dashed(me.code))}
+      <button type="button" class="plain" id="other">Mở hồ sơ khác</button>
+    </section>` : `
+    <p class="none">Cần có mạng để lấy mã riêng và kết bạn.<button type="button" class="main" id="retry">Thử lại</button></p>`}`, 'album profile');
+  $('h1').textContent = me.name;
+  wireGems(news);
+  if (!me.code) { $('#retry').onclick = sync; sync(); return; }
+  app.querySelectorAll('.friends span').forEach((el, i) => el.textContent = me.friends[i].name);
+  app.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Đã chép'; }
+    catch { getSelection().selectAllChildren(b.previousElementSibling); } // trình duyệt chặn chép: bôi đen sẵn để tự chép
+  });
+  submitCode(async friend => adopt(await api('friend', { id: me.id, friend })));
+  $('#other').onclick = login;
+  sync();
+}
+// Kim cương được tặng từ lần xem trước: quà trong ngày và bạn mới. Trả về dòng báo, rỗng nếu không có gì.
+function collect() {
+  const gift = claimDaily(me, new Date().toLocaleDateString('sv')); // sv viết ngày kiểu 2026-12-24
+  const friends = Math.max(0, me.friends.length - me.greeted);
+  if (!gift && !friends) return '';
+  Object.assign(me, gift, { greeted: me.friends.length });
+  save();
+  return `+${(gift ? DAILY_GEMS : 0) + friends * FRIEND_GEMS} kim cương`;
+}
+const gemButton = () => `<button type="button" class="gems" aria-label="${gemsOf(me)} kim cương">${GEM}${gemsOf(me)}</button>`;
+function wireGems(news) {
+  $('.gems').onclick = () => openGems(`${gemsOf(me)} kim cương`);
+  if (news) openGems(news);
 }
 
 /* ---------- Album ---------- */
@@ -165,15 +307,19 @@ function currentPage(words) {
 }
 // Khung chung của hai mục Từ vựng và Ngữ pháp; page là hash của mục.
 function home(page, sheets) {
+  unlock();
+  const news = collect();
   const tab = (hash, icon, label) => `<a href="#${hash}" ${hash === page ? 'aria-current="page"' : ''}>${sticker(img(icon))}${label}</a>`;
   show(`
     <header>
-      <a class="me" href="#ho-so" aria-label="Sửa hồ sơ">${sticker(img(me.avatar))}<h1 tabindex="-1"></h1></a>
-      <p class="total"><b>${Object.keys(me.learned).length}</b> sticker</p>
+      <a class="me" href="#ho-so">${sticker(img(me.avatar))}<span><h1 tabindex="-1"></h1><span class="sr">Hồ sơ,</span> <b>${Object.keys(me.learned).length}</b> sticker</span></a>
+      ${gemButton()}
       <button type="button" class="gear" aria-label="Cài đặt giọng đọc">${ICON.gear}</button>
     </header>
     <nav class="tabs" aria-label="Level">
-      ${Object.keys(LEVELS).map(lv => `<button type="button" aria-pressed="${lv === me.level}">${lv}</button>`).join('')}
+      ${NAMES.map(lv => isOpen(lv)
+        ? `<button type="button" aria-pressed="${lv === me.level}">${lv}</button>`
+        : `<button type="button" class="locked" aria-label="${lv}, còn khóa">${ICON.lock}${lv}</button>`).join('')}
     </nav>
     <div class="sheets">${sheets}</div>
     <nav class="menu" aria-label="Mục học">
@@ -183,7 +329,9 @@ function home(page, sheets) {
   $('header h1').textContent = me.name;
   sync();
   $('.gear').onclick = openSettings;
+  wireGems(news);
   app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    if (!isOpen(b.textContent)) return openLock(b.textContent);
     me.level = b.textContent;
     save();
     route();
@@ -199,7 +347,7 @@ function album() {
         <section class="sheet" style="--sheet:${COLORS[i]}">
           <div class="title"><h2 lang="en">${t.en}</h2><p>${t.vi}</p><a class="count" href="#chu-de/${i}" aria-label="Xem cả ${t.words.length} từ ${t.vi}, đã thuộc ${have}">${have}/${t.words.length}${ICON.more}</a></div>
           ${stickerGrid(currentPage(t.words))}
-          <a class="main" href="#hoc/${i}" aria-label="${have === t.words.length ? 'Ôn lại' : 'Học'} ${t.vi}">${have === t.words.length ? 'Ôn lại' : 'Học'}</a>
+          <a class="main" href="#hoc/${i}" aria-label="${have === t.words.length ? 'Ôn lại' : 'Học'} ${t.vi}">${have === t.words.length ? 'Ôn lại' : `Học${COST}`}</a>
         </section>`;
   }).join(''));
   wireCards(topics.flatMap(t => t.words));
@@ -207,19 +355,30 @@ function album() {
 
 const ALL_WORDS = Object.values(LEVELS).flat().flatMap(t => t.words);
 const imageOf = en => ALL_WORDS.find(w => w.en === en).img;
+const isDone = g => me.grammar[g.name];
+// Lộ trình: bài chưa học đầu tiên mở sẵn, các bài khác thu thành một dòng nhưng vẫn vào học được.
 function grammarHome() {
-  const lessons = GRAMMAR[me.level] ?? [];
-  home('ngu-phap', lessons.map((g, i) => {
-    const label = me.grammar?.[g.name] ? 'Ôn lại' : 'Học';
-    return `
-        <section class="sheet" style="--sheet:${COLORS[i % 4]}">
-          <h2>${g.name}</h2>
+  const lessons = GRAMMAR[me.level];
+  if (!lessons) return home('ngu-phap', `<p class="none">${sticker(img('🧩'), '', 'empty')}Level ${me.level} chưa có bài ngữ pháp.</p>`);
+  const done = lessons.filter(isDone).length;
+  const now = lessons.findIndex(g => !isDone(g));
+  home('ngu-phap', `
+    <div class="path">
+      <p class="done"><progress max="${lessons.length}" value="${done}" aria-label="Số bài đã học"></progress><b>${done}/${lessons.length}</b></p>
+      <ol>
+        ${lessons.map((g, i) => i === now ? `
+        <li class="sheet" style="--sheet:${COLORS[i % 4]}">
+          <h2><i>${i + 1}</i>${g.name}</h2>
           <ul class="patterns">
             ${g.rules.map(r => `<li>${pictures({ en: r.en, img: imageOf(r.word) })}<b lang="en">${r.en}</b></li>`).join('')}
           </ul>
-          <a class="main" href="#ngu-phap/${i}" aria-label="${label} ${g.name}">${label}</a>
-        </section>`;
-  }).join('') || `<p class="none">${sticker(img('🧩'), '', 'empty')}Level ${me.level} chưa có bài ngữ pháp.</p>`);
+          <a class="main" href="#ngu-phap/${i}" aria-label="Học ${g.name}">Học${COST}</a>
+        </li>` : `
+        <li><a class="row" href="#ngu-phap/${i}" ${isDone(g) ? `aria-label="Ôn lại ${g.name}"` : ''}><i class="${isDone(g) ? 'ok' : ''}">${isDone(g) ? ICON.check : i + 1}</i>${g.name}${sticker(imageOf(g.rules[0].word), '', isDone(g) ? '' : 'empty')}</a></li>`).join('')}
+      </ol>
+      <a class="main ${now < 0 ? '' : 'alt'}" href="#ngu-phap/on">Ôn cả ${me.level}</a>
+    </div>`);
+  if (now > 1) $('.path .sheet').scrollIntoView({ block: 'center' });
 }
 
 function topicPage(index) {
@@ -235,7 +394,7 @@ function topicPage(index) {
     ${stickerGrid(topic.words).replaceAll('<img', '<img loading="lazy"')}
     <div class="bar">
       ${have ? `<a class="main alt" href="#on/${index}">Ôn lại</a>` : ''}
-      ${have < topic.words.length ? `<a class="main" href="#hoc/${index}">Học</a>` : ''}
+      ${have < topic.words.length ? `<a class="main" href="#hoc/${index}">Học${COST}</a>` : ''}
     </div>`, 'album topic', COLORS[index]);
   wireCards(topic.words);
 }
@@ -252,6 +411,31 @@ function openCard(word) {
   wireListen(card, word);
   card.showModal();
   speak(word);
+}
+function openGems(title) {
+  card.innerHTML = `
+    ${sticker(img('💎'), '', 'hero pop')}
+    <h2>${title}</h2>
+    <p>Mỗi ngày vào học được ${DAILY_GEMS} viên, thêm một người bạn được ${FRIEND_GEMS} viên. Xong một bài mới tốn 1 viên, ôn lại thì miễn phí.</p>
+    <form method="dialog"><button class="main">Đóng</button>${app.classList.contains('profile') ? '' : '<a class="plain" href="#ho-so">Kết bạn</a>'}</form>`;
+  card.showModal();
+}
+// Hết kim cương thì không vào bài mới được: về lại mục đang đứng và báo lý do.
+function broke(page) {
+  history.replaceState(null, '', `#${page}`);
+  page ? grammarHome() : album();
+  if (!card.open) openGems('Hết kim cương'); // đang mở nghĩa là vừa sang ngày mới và được tặng rồi
+}
+const pay = () => { me.spent++; save(); sync(); };
+function openLock(level) {
+  const { words, allWords, done, allLessons } = progressOf(me.open);
+  card.innerHTML = `
+    ${sticker(imageOf('lock'), '', 'hero')}
+    <h2>${level} còn khóa</h2>
+    <p>Học hết ${me.open} để mở ${nextLevel()}.</p>
+    <p class="need"><b>${words}/${allWords}</b> từ${allLessons ? `, <b>${done}/${allLessons}</b> bài ngữ pháp` : ''}</p>
+    <form method="dialog"><button class="main">Đóng</button></form>`;
+  card.showModal();
 }
 // Từ mẫu có cách đọc Anh và Mỹ khác hẳn nhau, nghe là phân biệt được ngay.
 const SAMPLE = LEVELS.A1.flatMap(t => t.words).find(w => w.en === 'banana');
@@ -288,14 +472,16 @@ function lesson(index, wantReview) {
   const topic = LEVELS[me.level][index];
   if (!topic) return go('');
   const { review, words, steps } = buildLesson(topic.words, me.learned, wantReview);
-  play(steps, topic.words, COLORS[index], '', () => {
+  if (!review && gemsOf(me) < 1) return broke('');
+  play(steps, topic.words, COLORS[index], '', review ? () => {} : pay, () => {
     const more = topic.words.some(w => !me.learned[w.en]);
+    const opened = unlock();
     show(`
       ${sticker(img(me.avatar), '', 'hero pop')}
-      <h1 tabindex="-1">${review ? 'Ôn xong!' : `Thêm ${words.length} sticker!`}</h1>
+      <h1 tabindex="-1">${opened ? `Mở khóa ${opened}!` : review ? 'Ôn xong!' : `Thêm ${words.length} sticker!`}</h1>
       ${stickerGrid(words, words)}
       <div class="ends">
-        ${more ? '<button type="button" class="main" id="more">Học tiếp</button>' : ''}
+        ${more ? `<button type="button" class="main" id="more">Học tiếp${COST}</button>` : ''}
         <a class="${more ? 'plain' : 'main'}" href="#">Về album</a>
       </div>`, 'finish', COLORS[index]);
     if (more) $('#more').onclick = () => lesson(index);
@@ -304,31 +490,53 @@ function lesson(index, wantReview) {
 }
 
 function grammar(index) {
-  const rules = GRAMMAR[me.level]?.[index];
+  const lessons = GRAMMAR[me.level] ?? [];
+  const rules = lessons[index];
   if (!rules) return go('ngu-phap');
   const color = COLORS[index % 4];
-  play(buildGrammar(rules, imageOf), [], color, 'ngu-phap', () => {
+  const free = isDone(rules);
+  if (!free && gemsOf(me) < 1) return broke('ngu-phap');
+  const complete = () => {
     me.grammar = { ...me.grammar, [rules.name]: 1 };
-    save();
+    free ? save() : pay();
+  };
+  play(buildGrammar(rules, imageOf), [], color, 'ngu-phap', complete, () => {
+    const next = lessons.findIndex(g => !isDone(g));
+    const opened = unlock();
     show(`
       ${sticker(img(me.avatar), '', 'hero pop')}
-      <h1 tabindex="-1">Xong!</h1>
+      <h1 tabindex="-1">${opened ? `Mở khóa ${opened}!` : 'Xong!'}</h1>
       <ul class="recap">${rules.rules.map(r => `<li><b lang="en">${r.en}</b> ${r.note}</li>`).join('')}</ul>
       <div class="ends">
-        <a class="main" href="#ngu-phap">Về Ngữ pháp</a>
+        ${next < 0 ? '<a class="main" href="#ngu-phap">Về Ngữ pháp</a>' : `<a class="main" href="#ngu-phap/${next}">Bài tiếp${COST}</a><a class="plain" href="#ngu-phap">Về Ngữ pháp</a>`}
         <button type="button" class="plain" id="again">Làm lại</button>
       </div>`, 'finish', color);
     $('#again').onclick = () => grammar(index);
   });
 }
+function grammarReview() {
+  const lessons = GRAMMAR[me.level];
+  if (!lessons) return go('ngu-phap');
+  play(buildGrammarReview(lessons, imageOf), [], COLORS[1], 'ngu-phap', () => {}, right => {
+    show(`
+      ${sticker(img(me.avatar), '', 'hero pop')}
+      <h1 tabindex="-1">Đúng ngay ${right}/15 câu</h1>
+      <div class="ends">
+        <a class="main" href="#ngu-phap">Về Ngữ pháp</a>
+        <button type="button" class="plain" id="again">Ôn tiếp</button>
+      </div>`, 'finish', COLORS[1]);
+    $('#again').onclick = grammarReview;
+  });
+}
 
-// Chạy lần lượt các bước; bước sai quay lại cuối hàng.
-function play(steps, topicWords, color, exit, finish) {
+// Chạy lần lượt các bước; bước sai quay lại cuối hàng. complete chạy ngay khi đúng bước cuối, finish vẽ màn kết thúc.
+function play(steps, topicWords, color, exit, complete, finish) {
   const queue = [...steps];
   let done = 0;
+  const missed = new Set();
 
   function next() {
-    if (!queue.length) return finish();
+    if (!queue.length) return finish(done - missed.size);
     const { type, word } = queue[0];
     const choice = ['look', 'listen', 'fill'].includes(type);
     const solution = word.answer ?? word.en;
@@ -429,8 +637,9 @@ function play(steps, topicWords, color, exit, finish) {
   function answer(right) {
     const step = queue.shift();
     if (right) done++;
-    else queue.push(step); // sai thì gặp lại ở cuối bài
+    else { queue.push(step); missed.add(step); } // sai thì gặp lại ở cuối bài
     if (right && step.type === 'write') { me.learned[step.word.en] = 1; save(); }
+    if (!queue.length) complete();
     ding(right);
     speak(step.word);
     const foot = $('.foot');
@@ -454,11 +663,15 @@ function go(hash) {
 function route() {
   player.pause();
   card.close();
+  render();
+}
+function render() {
   const [page, arg] = location.hash.slice(1).split('/');
-  if (!me || page === 'ho-so') setup();
+  if (!me || (page === 'ho-so' && arg === 'sua')) setup();
+  else if (page === 'ho-so') profile();
   else if (page === 'hoc') lesson(+arg);
   else if (page === 'on') lesson(+arg, true);
-  else if (page === 'ngu-phap') arg ? grammar(+arg) : grammarHome();
+  else if (page === 'ngu-phap') arg === 'on' ? grammarReview() : arg ? grammar(+arg) : grammarHome();
   else if (page === 'chu-de') topicPage(+arg);
   else album();
 }
