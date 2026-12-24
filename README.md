@@ -23,7 +23,7 @@ Mở http://localhost:4200. Kiểm tra dữ liệu và logic bài học: `npm te
 Chạy trên máy: tạo file `.dev.vars` có dòng `ADMIN_KEY=mật-khẩu`, rồi
 
     npx wrangler d1 migrations apply dan-tu --local
-    npx wrangler dev --port 4200
+    npx wrangler dev --port 4200 --assets .
 
 Web học chạy trên GitHub Pages (nhánh `gh-pages`): https://nguyentuanduyntd.github.io/Practice_English_Vocabulary/. Cập nhật web: `git push origin main main:gh-pages`. Máy chủ đếm người học chạy riêng trên Cloudflare, địa chỉ ghi trong `api.js`.
 

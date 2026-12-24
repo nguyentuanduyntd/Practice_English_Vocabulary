@@ -1,15 +1,12 @@
-# Web + API + database người học trên Cloudflare (gói miễn phí). Cách chạy và đưa lên mạng: xem README.
+# API + database người học trên Cloudflare (gói miễn phí). Web nằm ở GitHub Pages. Cách chạy và đưa lên mạng: xem README.
 name = "dan-tu"
 main = "worker/index.js"
 compatibility_date = "2026-01-01"
 
-[assets]
-directory = "."            # chỉ những gì liệt kê trong .assetsignore mới được đưa lên
-run_worker_first = ["/api/*"]
-
 [[d1_databases]]
 binding = "DB"
 database_name = "dan-tu"
+database_id = "78e33698-e811-4d07-b375-82b4ed667e6a"
 
 # Lớp học dùng chung một mạng nên hạn mức cho người học để rộng.
 [[ratelimits]]
