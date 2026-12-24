@@ -1,4 +1,4 @@
-import { LEVELS, AVATARS, img } from './words.js';
+import { LEVELS, AVATARS, VOICES, audio, img } from './words.js';
 import { buildLesson, pickOptions, isRight } from './lesson.js';
 
 const app = document.getElementById('app');
@@ -11,35 +11,32 @@ let me = null;
 try {
   const saved = JSON.parse(localStorage.getItem(KEY));
   if (saved?.name && LEVELS[saved.level] && AVATARS.includes(saved.avatar)) me = { learned: {}, ...saved };
+  if (me && !VOICES.includes(me.voice)) me.voice = VOICES[0];
 } catch { /* chưa có hoặc hỏng: coi như người mới */ }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { /* trình duyệt chặn lưu: vẫn học được phiên này */ }
 }
 
 /* ---------- Âm thanh ---------- */
-function speak(text, rate = 0.9) {
-  if (!window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'en-US';
-  const voices = speechSynthesis.getVoices().filter(v => /^en[-_]US/i.test(v.lang));
-  u.voice = voices.find(v => /natural|google|samantha/i.test(v.name)) || voices[0] || null;
-  u.rate = rate;
-  speechSynthesis.speak(u);
+const player = new Audio();
+function speak(word, rate = 1) {
+  player.src = audio(word, me.voice);
+  player.playbackRate = rate;
+  player.play().catch(() => {}); // bị chặn tự phát hoặc bị từ khác ngắt: người học vẫn bấm nghe được
 }
-window.speechSynthesis?.getVoices(); // Chrome chỉ nạp danh sách giọng sau lần gọi đầu
+const ipa = word => word.ipa[me.voice.slice(0, 2)];
 
-let audio;
+let ctx;
 function ding(right) {
   if (!window.AudioContext) return;
-  audio ??= new AudioContext();
+  ctx ??= new AudioContext();
   (right ? [660, 990] : [240, 190]).forEach((freq, i) => {
-    const t = audio.currentTime + i * 0.09;
-    const osc = new OscillatorNode(audio, { frequency: freq, type: 'triangle' });
-    const gain = new GainNode(audio, { gain: 0.18 });
+    const t = ctx.currentTime + i * 0.09;
+    const osc = new OscillatorNode(ctx, { frequency: freq, type: 'triangle' });
+    const gain = new GainNode(ctx, { gain: 0.18 });
     gain.gain.setValueAtTime(0.18, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-    osc.connect(gain).connect(audio.destination);
+    osc.connect(gain).connect(ctx.destination);
     osc.start(t);
     osc.stop(t + 0.24);
   });
@@ -50,21 +47,26 @@ const $ = sel => app.querySelector(sel);
 const sticker = (src, alt = '', cls = '') => `<img class="sticker ${cls}" src="${src}" alt="${alt}" width="288" height="288" draggable="false">`;
 const ICON = {
   speaker: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.2a8 8 0 0 1 0 11.6" fill="none"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" fill="none"/><circle cx="16" cy="7" r="2.6" fill="none"/><circle cx="8" cy="17" r="2.6" fill="none"/></svg>',
+  more: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 const listenButtons = () => `
   <div class="say">
-    <button type="button" class="round" data-say="0.9" aria-label="Nghe">${ICON.speaker}</button>
-    <button type="button" class="round slow" data-say="0.5" aria-label="Nghe chậm">${sticker(img('🐢'))}</button>
+    <button type="button" class="round" data-say="1" aria-label="Nghe">${ICON.speaker}</button>
+    <button type="button" class="round slow" data-say="0.6" aria-label="Nghe chậm">${sticker(img('🐢'))}</button>
   </div>`;
 const wordCard = w => `
   ${sticker(w.img, '', 'hero')}
   <h1 tabindex="-1" lang="en">${w.en}</h1>
-  <p class="ipa" lang="en">${w.ipa}</p>
+  <p class="ipa" lang="en">${ipa(w)}</p>
   <p class="meaning">${w.vi}</p>
   ${listenButtons()}`;
+const wireCards = words => app.querySelectorAll('[data-word]').forEach(b => {
+  b.onclick = () => openCard(words.find(w => w.en === b.dataset.word));
+});
 const wireListen = (root, word) => root.querySelectorAll('[data-say]').forEach(b => {
-  b.onclick = () => speak(word.en, +b.dataset.say);
+  b.onclick = () => speak(word, +b.dataset.say);
 });
 
 function show(html, cls, color = '') {
@@ -77,7 +79,7 @@ function show(html, cls, color = '') {
 
 /* ---------- Tạo hồ sơ: avatar + tên, rồi level ---------- */
 function setup() {
-  const draft = { learned: {}, name: '', avatar: AVATARS[0], level: '', ...me };
+  const draft = { learned: {}, name: '', avatar: AVATARS[0], level: '', voice: VOICES[0], ...me };
 
   function who() {
     show(`
@@ -132,59 +134,113 @@ function setup() {
 }
 
 /* ---------- Album ---------- */
+const PAGE = 10;
+const countLearned = words => words.filter(w => me.learned[w.en]).length;
+// Trang album đang dán dở: 10 từ có chứa từ chưa thuộc đầu tiên.
+function currentPage(words) {
+  const start = Math.max(0, words.findIndex(w => !me.learned[w.en]));
+  return words.slice(start - start % PAGE).slice(0, PAGE);
+}
 function album() {
   const topics = LEVELS[me.level];
   show(`
     <header>
       <a class="me" href="#ho-so" aria-label="Sửa hồ sơ">${sticker(img(me.avatar))}<h1 tabindex="-1"></h1></a>
       <p class="total"><b>${Object.keys(me.learned).length}</b> sticker</p>
+      <button type="button" class="gear" aria-label="Cài đặt giọng đọc">${ICON.gear}</button>
     </header>
     <nav class="tabs" aria-label="Level">
       ${Object.keys(LEVELS).map(lv => `<button type="button" aria-pressed="${lv === me.level}">${lv}</button>`).join('')}
     </nav>
     <div class="sheets">
       ${topics.map((t, i) => {
-        const have = t.words.filter(w => me.learned[w.en]).length;
+        const have = countLearned(t.words);
         return `
         <section class="sheet" style="--sheet:${COLORS[i]}">
-          <div class="title"><h2 lang="en">${t.en}</h2><p>${t.vi}</p><b>${have}/${t.words.length}</b></div>
-          ${stickerGrid(t.words)}
+          <div class="title"><h2 lang="en">${t.en}</h2><p>${t.vi}</p><a class="count" href="#chu-de/${i}" aria-label="Xem cả ${t.words.length} từ ${t.vi}, đã thuộc ${have}">${have}/${t.words.length}${ICON.more}</a></div>
+          ${stickerGrid(currentPage(t.words))}
           <a class="main" href="#hoc/${i}" aria-label="${have === t.words.length ? 'Ôn lại' : 'Học'} ${t.vi}">${have === t.words.length ? 'Ôn lại' : 'Học'}</a>
         </section>`;
       }).join('')}
     </div>`, 'album');
   $('header h1').textContent = me.name;
+  $('.gear').onclick = openSettings;
   app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     me.level = b.textContent;
     save();
     album();
     $('.tabs [aria-pressed=true]').focus();
   });
-  const all = topics.flatMap(t => t.words);
-  app.querySelectorAll('[data-word]').forEach(b => b.onclick = () => openCard(all.find(w => w.en === b.dataset.word)));
+  wireCards(topics.flatMap(t => t.words));
+}
+
+function topicPage(index) {
+  const topic = LEVELS[me.level][index];
+  if (!topic) return go('');
+  const have = countLearned(topic.words);
+  show(`
+    <header>
+      <a class="close" href="#" aria-label="Về album">${ICON.close}</a>
+      <h1 tabindex="-1" lang="en">${topic.en}</h1>
+      <p class="total"><b>${have}</b>/${topic.words.length}</p>
+    </header>
+    ${stickerGrid(topic.words)}
+    <div class="bar">
+      ${have ? `<a class="main alt" href="#on/${index}">Ôn lại</a>` : ''}
+      ${have < topic.words.length ? `<a class="main" href="#hoc/${index}">Học</a>` : ''}
+    </div>`, 'album topic', COLORS[index]);
+  wireCards(topic.words);
 }
 
 const stickerGrid = (words, fresh = []) => `
   <div class="grid">
     ${words.map(w => me.learned[w.en]
       ? `<button type="button" data-word="${w.en}" lang="en" class="${fresh.includes(w) ? 'slap' : ''}" style="--n:${fresh.indexOf(w)}">${sticker(w.img, w.en)}</button>`
-      : `<span>${sticker(w.img, '', 'empty')}</span>`).join('')}
+      : `<span>${sticker(w.img, '', 'empty')}</span>`).join('').replaceAll('<img', '<img loading="lazy"')}
   </div>`;
 
 function openCard(word) {
   card.innerHTML = wordCard(word) + `<form method="dialog"><button class="main">Đóng</button></form>`;
   wireListen(card, word);
   card.showModal();
-  speak(word.en);
+  speak(word);
+}
+// Từ mẫu có cách đọc Anh và Mỹ khác hẳn nhau, nghe là phân biệt được ngay.
+const SAMPLE = LEVELS.A1.flatMap(t => t.words).find(w => w.en === 'banana');
+function openSettings() {
+  const [accent, sex] = me.voice.split('-');
+  const pick = (name, now, options) => `
+    <fieldset class="pick">
+      <legend class="sr">${name}</legend>
+      ${Object.entries(options).map(([value, label]) => `
+        <label><input class="sr" type="radio" name="${name}" value="${value}" ${value === now ? 'checked' : ''}><span>${label}</span></label>`).join('')}
+    </fieldset>`;
+  card.innerHTML = `
+    <form method="dialog" class="settings">
+      <h2>Giọng đọc</h2>
+      ${pick('accent', accent, { us: 'Anh Mỹ', uk: 'Anh Anh' })}
+      ${pick('sex', sex, { f: 'Nữ', m: 'Nam' })}
+      <button type="button" class="try">${sticker(SAMPLE.img)}<b lang="en">${SAMPLE.en}</b><span class="ipa" lang="en">${ipa(SAMPLE)}</span>${ICON.speaker}</button>
+      <button class="main">Xong</button>
+    </form>`;
+  const form = card.querySelector('form');
+  form.onchange = () => {
+    me.voice = `${form.elements.accent.value}-${form.elements.sex.value}`;
+    save();
+    form.querySelector('.ipa').textContent = ipa(SAMPLE);
+    speak(SAMPLE);
+  };
+  form.querySelector('.try').onclick = () => speak(SAMPLE);
+  card.showModal();
 }
 card.onclick = e => { if (e.target === card) card.close(); };
 
 /* ---------- Bài học ---------- */
-function lesson(index) {
+function lesson(index, wantReview) {
   const topic = LEVELS[me.level][index];
   if (!topic) return go('');
   const color = COLORS[index];
-  const { review, words, steps } = buildLesson(topic.words, me.learned);
+  const { review, words, steps } = buildLesson(topic.words, me.learned, wantReview);
   const queue = [...steps];
   let done = 0;
 
@@ -196,7 +252,8 @@ function lesson(index) {
       meet: () => wordCard(word),
       look: () => `
         <h1 tabindex="-1">Đây là từ nào?</h1>
-        ${sticker(word.img, word.vi, 'hero')}`,
+        ${sticker(word.img, '', 'hero')}
+        <p class="meaning">${word.vi}</p>`,
       listen: () => `
         <h1 tabindex="-1">Bạn nghe thấy gì?</h1>
         ${listenButtons()}
@@ -219,7 +276,7 @@ function lesson(index) {
       <div class="step ${type}">
         ${body}
         ${choice ? `<div class="options">${pickOptions(word, topic.words).map(o => `
-          <button type="button" data-option="${o.en}">${type === 'look' ? `<span lang="en">${o.en}</span>` : sticker(o.img, o.vi)}</button>`).join('')}</div>` : ''}
+          <button type="button" data-option="${o.en}">${type === 'look' ? `<span lang="en">${o.en}</span>` : `${sticker(o.img)}<small>${o.vi}</small>`}</button>`).join('')}</div>` : ''}
       </div>
       <div class="foot" aria-live="polite">
         ${type === 'meet' ? '<button type="button" class="main" data-focus>Tiếp</button>' : ''}
@@ -227,10 +284,10 @@ function lesson(index) {
       </div>`, 'lesson', color);
     wireListen(app, word);
 
-    if (type === 'meet' || type === 'listen') speak(word.en);
+    if (type === 'meet' || type === 'listen') speak(word);
     if (type === 'meet') $('.foot .main').onclick = () => { queue.shift(); done++; next(); };
     if (type === 'listen') $('#deaf').onclick = e => {
-      e.target.outerHTML = `<p class="ipa" lang="en">${word.ipa}</p>`;
+      e.target.outerHTML = `<p class="ipa" lang="en">${ipa(word)}</p>`;
     };
     if (choice) app.querySelectorAll('[data-option]').forEach(b => b.onclick = () => {
       const right = b.dataset.option === word.en;
@@ -258,7 +315,7 @@ function lesson(index) {
     else queue.push(step); // sai thì gặp lại ở cuối bài
     if (right && step.type === 'write') { me.learned[step.word.en] = 1; save(); }
     ding(right);
-    speak(step.word.en);
+    speak(step.word);
     const foot = $('.foot');
     foot.classList.add('answered', right ? 'good' : 'bad');
     foot.innerHTML = `
@@ -274,13 +331,13 @@ function lesson(index) {
     show(`
       ${sticker(img(me.avatar), '', 'hero pop')}
       <h1 tabindex="-1">${review ? 'Ôn xong!' : `Thêm ${words.length} sticker!`}</h1>
-      ${stickerGrid(topic.words, words)}
+      ${stickerGrid(words, words)}
       <div class="ends">
         ${more ? '<button type="button" class="main" id="more">Học tiếp</button>' : ''}
         <a class="${more ? 'plain' : 'main'}" href="#">Về album</a>
       </div>`, 'finish', color);
     if (more) $('#more').onclick = () => lesson(index);
-    app.querySelectorAll('[data-word]').forEach(b => b.onclick = () => openCard(topic.words.find(w => w.en === b.dataset.word)));
+    wireCards(words);
   }
   next();
 }
@@ -291,11 +348,13 @@ function go(hash) {
   else location.hash = hash;
 }
 function route() {
-  window.speechSynthesis?.cancel();
+  player.pause();
   card.close();
   const [page, arg] = location.hash.slice(1).split('/');
   if (!me || page === 'ho-so') setup();
   else if (page === 'hoc') lesson(+arg);
+  else if (page === 'on') lesson(+arg, true);
+  else if (page === 'chu-de') topicPage(+arg);
   else album();
 }
 addEventListener('hashchange', route);
