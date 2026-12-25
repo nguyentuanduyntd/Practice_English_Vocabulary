@@ -1,7 +1,8 @@
 import { LEVELS, AVATARS, VOICES, audio, img } from './words.js';
-import { buildLesson, buildGrammar, buildGrammarReview, levelProgress, claimDaily, DAILY_GEMS, FRIEND_GEMS, gemsOf, mergeProgress, pickOptions, isRight, isOrdered } from './lesson.js';
+import { buildLesson, buildStory, buildGrammar, buildGrammarReview, levelProgress, claimDaily, DAILY_GEMS, FRIEND_GEMS, gemsOf, mergeProgress, pickOptions, isRight, isOrdered } from './lesson.js';
 import { SENTENCES } from './sentences.js';
 import { GRAMMAR } from './grammar.js';
+import { STORIES, storyWords } from './stories.js';
 import { API } from './api.js';
 
 const app = document.getElementById('app');
@@ -11,7 +12,7 @@ const COLORS = ['#ffd369', '#8cc9ea', '#b5d98a', '#ffb585'];
 /* ---------- Lưu trên máy ---------- */
 const KEY = 'dan-tu';
 // greeted: số bạn đã được báo tặng kim cương trên máy này.
-const BLANK = { learned: {}, grammar: {}, got: 0, spent: 0, gift: '', edited: 0, code: '', friend: '', friends: [], greeted: 0 };
+const BLANK = { learned: {}, grammar: {}, stories: {}, got: 0, spent: 0, gift: '', edited: 0, code: '', friend: '', friends: [], greeted: 0 };
 let me = null;
 try {
   const saved = JSON.parse(localStorage.getItem(KEY));
@@ -51,7 +52,7 @@ async function api(path, body) {
 }
 const why = e => e.status ? e.message : 'Chưa kết nối được, thử lại nhé.';
 // Những gì đang hiện trên album và hồ sơ, để biết có phải vẽ lại không.
-const visible = () => JSON.stringify([me.name, me.avatar, me.open, gemsOf(me), Object.keys(me.learned).length, Object.keys(me.grammar).length,
+const visible = () => JSON.stringify([me.name, me.avatar, me.open, gemsOf(me), Object.keys(me.learned).length, Object.keys(me.grammar).length, Object.keys(me.stories).length,
   app.classList.contains('profile') && [me.code, me.friends]]);
 function adopt({ state = me, ...codes }) {
   const before = visible();
@@ -62,9 +63,9 @@ function adopt({ state = me, ...codes }) {
 // Gửi tiến độ, nhận về bản đã gộp với máy khác. Mất mạng thì vẫn học bình thường, lần sau gửi lại.
 async function sync() {
   if (!me.id) { me.id = crypto.randomUUID(); save(); }
-  const { id, name, avatar, edited, open, got, spent, gift, learned, grammar } = me;
+  const { id, name, avatar, edited, open, got, spent, gift, learned, grammar, stories } = me;
   try {
-    const res = await api('me', { id, name, avatar, edited, open, got, spent, gift, learned, grammar });
+    const res = await api('me', { id, name, avatar, edited, open, got, spent, gift, learned, grammar, stories });
     if (me.id === id) adopt(res); // khác nghĩa là đã đổi sang hồ sơ khác trong lúc chờ
     return true;
   } catch { return false; }
@@ -328,6 +329,7 @@ function home(page, sheets) {
     <div class="sheets">${sheets}</div>
     <nav class="menu" aria-label="Mục học">
       ${tab('', '🃏', 'Từ vựng')}
+      ${tab('truyen', '📚', 'Truyện')}
       ${tab('ngu-phap', '🧩', 'Ngữ pháp')}
     </nav>`, 'album');
   $('header h1').textContent = me.name;
@@ -358,7 +360,44 @@ function album() {
 }
 
 const ALL_WORDS = Object.values(LEVELS).flat().flatMap(t => t.words);
-const imageOf = en => ALL_WORDS.find(w => w.en === en).img;
+const wordOf = en => ALL_WORDS.find(w => w.en === en);
+const imageOf = en => wordOf(en).img;
+// Mỗi chủ đề một truyện, đọc miễn phí vì là dịp gặp lại từ đã học.
+function storyHome() {
+  home('truyen', LEVELS[me.level].map(({ en: topic, vi: about }, i) => {
+    const s = STORIES[topic], done = me.stories[topic];
+    return `
+    <section class="sheet story" style="--sheet:${COLORS[i]}">
+      <div class="title"><h2 lang="en">${s.en}</h2><p>${s.vi}</p>${done ? `<span class="ok" role="img" aria-label="Đã đọc">${ICON.check}</span>` : ''}</div>
+      ${cast([...new Set(s.scenes.flatMap(c => c.pics))].slice(0, 4))}
+      <a class="main" href="#truyen/${i}" aria-label="${done ? 'Đọc lại' : 'Đọc'} ${s.vi}, chủ đề ${about}">${done ? 'Đọc lại' : 'Đọc'}</a>
+    </section>`;
+  }).join(''));
+}
+const cast = pics => `<div class="pictures">${pics.map(p => sticker(imageOf(p))).join('')}</div>`;
+// Từ của chủ đề trong câu thành nút bấm để xem thẻ từ.
+const sceneText = text => text.replace(/\[([^\]:]+)(?::([^\]]+))?\]/g, (_, shown, word = shown) => `<button type="button" data-word="${word}">${shown}</button>`);
+function story(index) {
+  const topic = LEVELS[me.level][index];
+  if (!topic) return go('truyen');
+  const s = STORIES[topic.en];
+  const complete = () => { me.stories = { ...me.stories, [topic.en]: 1 }; save(); sync(); };
+  play(buildStory(s, wordOf), [], COLORS[index], 'truyen', complete, right => {
+    const words = storyWords(s).map(wordOf);
+    show(`
+      ${sticker(img(me.avatar), '', 'hero pop')}
+      <h1 tabindex="-1">Đúng ngay ${right - s.scenes.length}/${s.asks.length} câu</h1>
+      <p>Từ có trong truyện</p>
+      <div class="tiles" lang="en">${words.map(w => `<button type="button" data-word="${w.en}">${w.en}</button>`).join('')}</div>
+      <div class="ends">
+        <a class="main" href="#truyen">Về Truyện</a>
+        <button type="button" class="plain" id="again">Đọc lại</button>
+      </div>`, 'finish', COLORS[index]);
+    $('#again').onclick = () => story(index);
+    wireCards(words);
+  });
+}
+
 const isDone = g => me.grammar[g.name];
 // Lộ trình: bài chưa học đầu tiên mở sẵn, các bài khác thu thành một dòng nhưng vẫn vào học được.
 function grammarHome() {
@@ -541,8 +580,9 @@ function play(steps, topicWords, color, exit, complete, finish) {
 
   function next() {
     if (!queue.length) return finish(done - missed.size);
-    const { type, word } = queue[0];
-    const choice = ['look', 'listen', 'fill'].includes(type);
+    const { type, word, ask, options } = queue[0];
+    const choice = ['look', 'listen', 'fill', 'ask'].includes(type);
+    const reading = ['meet', 'rule', 'scene'].includes(type); // chỉ xem, không chấm
     const solution = word.answer ?? word.en;
     const body = {
       meet: () => wordCard(word),
@@ -568,6 +608,15 @@ function play(steps, topicWords, color, exit, complete, finish) {
         <p class="meaning">${word.vi}</p>
         <p class="note">${word.note}</p>
         ${listenButtons()}`,
+      scene: () => `
+        ${cast(word.pics)}
+        <h1 tabindex="-1" class="sentence" lang="en">${sceneText(word.text)}</h1>
+        <button type="button" class="plain" id="mean">Xem nghĩa</button>
+        ${listenButtons()}`,
+      ask: () => `
+        <h1 tabindex="-1" lang="en">${ask.en}</h1>
+        <p class="meaning">${ask.vi}</p>
+        ${listenButtons()}`,
       fill: () => `
         <h1 tabindex="-1">Chọn từ đúng</h1>
         ${pictures(word)}
@@ -588,18 +637,22 @@ function play(steps, topicWords, color, exit, complete, finish) {
       </div>
       <div class="step ${type}">
         ${body}
-        ${choice ? `<div class="options">${(type === 'fill' ? word.options.map(en => ({ en })) : pickOptions(word, topicWords)).map(o => `
-          <button type="button" data-option="${o.en}">${type !== 'listen' ? `<span lang="en">${o.en}</span>` : `${sticker(o.img)}<small>${o.vi}</small>`}</button>`).join('')}</div>` : ''}
+        ${choice ? `<div class="options">${(options ?? (type === 'fill' ? word.options.map(en => ({ en })) : pickOptions(word, topicWords))).map(o => `
+          <button type="button" data-option="${o.en}">${type === 'listen' ? `${sticker(o.img)}<small>${o.vi}</small>` : `${type === 'ask' ? sticker(o.img) : ''}<span lang="en">${o.en}</span>`}</button>`).join('')}</div>` : ''}
       </div>
       <div class="foot" aria-live="polite">
-        ${type === 'meet' || type === 'rule' ? '<button type="button" class="main" data-focus>Tiếp</button>' : ''}
+        ${reading ? '<button type="button" class="main" data-focus>Tiếp</button>' : ''}
         ${type === 'order' ? '<button type="button" class="main" id="check" disabled>Kiểm tra</button>' : ''}
         ${type === 'write' ? '<button class="main" form="write">Kiểm tra</button>' : ''}
       </div>`, 'lesson', color);
-    wireListen(app, word);
+    wireListen(app, ask ?? word);
 
-    if (['meet', 'listen', 'rule'].includes(type)) speak(word);
-    if (type === 'meet' || type === 'rule') $('.foot .main').onclick = () => { queue.shift(); done++; next(); };
+    if (reading || type === 'listen' || type === 'ask') speak(ask ?? word);
+    if (type === 'scene') {
+      wireCards(ALL_WORDS);
+      $('#mean').onclick = e => { e.target.outerHTML = `<p class="meaning">${word.vi}</p>`; };
+    }
+    if (reading) $('.foot .main').onclick = () => { queue.shift(); done++; next(); };
     if (type === 'listen') $('#deaf').onclick = e => {
       e.target.outerHTML = `<p class="ipa" lang="en">${ipa(word)}</p>`;
     };
@@ -675,6 +728,7 @@ function render() {
   else if (page === 'ho-so') profile();
   else if (page === 'hoc') lesson(+arg);
   else if (page === 'on') lesson(+arg, true);
+  else if (page === 'truyen') arg ? story(+arg) : storyHome();
   else if (page === 'ngu-phap') arg === 'on' ? grammarReview() : arg ? grammar(+arg) : grammarHome();
   else if (page === 'chu-de') topicPage(+arg);
   else album();

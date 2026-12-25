@@ -2,6 +2,7 @@
 // Cambridge A2 Key, B1 Preliminary và bảng ngữ pháp theo CEFR của Exam English; câu chữ tự soạn.
 // Sửa xong thì chạy tools/voices.py để tạo giọng, rồi `npm test`.
 import { SENTENCES } from './sentences.js';
+import { STORIES } from './stories.js';
 
 // ## level
 // # tên bài (đổi tên thì người đã học bài đó phải học lại)
@@ -1335,4 +1336,5 @@ export const SPOKEN = [...new Set([
     ...g.rules.flatMap(r => [r.en, ...r.fill.map(f => fillAnswer(f[1]))]),
     ...g.order.map(o => o[1]),
   ]),
+  ...Object.values(STORIES).flatMap(s => [...s.scenes, ...s.asks].map(x => x.en)),
 ])];

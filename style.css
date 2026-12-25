@@ -89,6 +89,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 .album.topic { padding-bottom: 0; }
 .menu { position: fixed; z-index: 1; inset: auto 0 0; display: flex; justify-content: center; gap: .5rem; padding: .5rem 1rem calc(.5rem + env(safe-area-inset-bottom)); background: #fff; box-shadow: 0 -2px 0 rgb(28 42 77 / .12); }
 .menu a { flex: 1; max-width: 14rem; display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 3.25rem; border-radius: 1rem; text-decoration: none; font: 700 1.125rem/1 var(--display); }
+@media (max-width: 30rem) {
+  .menu a { flex-direction: column; gap: 0; min-height: 3.75rem; padding: .3rem 0 .2rem; font-size: 1rem; }
+}
 .menu .sticker { width: 2.1rem; margin-top: -.2rem; }
 .menu a:hover { background: var(--ground); }
 .menu [aria-current] { background: #ffd369; }
@@ -235,6 +238,16 @@ progress::-moz-progress-bar { background: var(--ink); border-radius: 1rem; }
 .recap { list-style: none; padding: 0; display: grid; gap: .5rem; width: 100%; text-align: left; }
 .recap li { background: #fff; border-radius: 1rem; padding: .6rem 1rem; }
 .recap b { display: block; font: 700 1.125rem/1.3 var(--display); }
+
+/* Truyện */
+.story .pictures { height: 6.5rem; }
+.title .ok { display: grid; place-items: center; grid-row: 1 / span 2; grid-column: 2; align-self: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--good); color: #fff; }
+.scene .sentence button { font: inherit; border-bottom: 3px dotted var(--ink); border-radius: .2rem; }
+.scene .sentence button:hover { background: rgb(255 255 255 / .5); }
+.scene #mean { margin-bottom: -.75rem; }
+.ask .options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ask .options .sticker { max-width: 100%; }
+.ask .options button { align-content: center; gap: .3rem; font-size: clamp(.9375rem, 4vw, 1.125rem); }
 
 /* Đẩy lên trên để bàn phím điện thoại không che ô nhập */
 .step.write { margin-top: 0; }

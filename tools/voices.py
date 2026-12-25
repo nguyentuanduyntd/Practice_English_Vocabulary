@@ -1,5 +1,5 @@
 """Tạo giọng đọc mp3 cho mọi từ trong words.js (đọc theo đúng phiên âm ghi ở đó)
-và mọi câu trong sentences.js, grammar.js (1 giọng Mỹ, 1 giọng Anh).
+và mọi câu trong sentences.js, grammar.js, stories.js (1 giọng Mỹ, 1 giọng Anh).
 
 pip install kokoro-onnx soundfile
 Tải kokoro-v1.0.onnx và voices-v1.0.bin từ
@@ -64,6 +64,9 @@ def sentence_phonemes(kokoro, text, accent, words):
     s = re.sub(r"\blˈaɪv", "lˈɪv", s)
     s = re.sub(r"kl(ˈ?)(oʊ|əʊ)s\b", r"kl\1\2z", s)
     s = re.sub(r"jˈuːzd?(?= ?t[əʊu])", "jˈuːs", s)
+    s = re.sub(r"(mˈɪst[ɚə])\.", r"\1", s)  # dấu chấm của Mr. không phải chỗ ngắt câu
+    if accent == "uk":
+        s = s.replace("dˈɒsəl", "dˈəʊsaɪl").replace("mˈand", "mˈɑːnd")  # docile, demand
     if accent == "uk":  # espeak đọc fast, grass theo giọng miền Bắc; sửa về ɑː như phiên âm trong words.js
         for w in re.findall(r"[a-z]+", text.lower()):
             us, uk = words.get(w, ("", ""))

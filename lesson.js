@@ -60,9 +60,15 @@ export function mergeProgress(a, b) {
   const max = key => (b[key] > a[key] ? b[key] : a[key]);
   return {
     name, avatar, edited, open: max('open'), got: max('got'), spent: max('spent'), gift: max('gift'),
-    learned: { ...a.learned, ...b.learned }, grammar: { ...a.grammar, ...b.grammar },
+    learned: { ...a.learned, ...b.learned }, grammar: { ...a.grammar, ...b.grammar }, stories: { ...a.stories, ...b.stories },
   };
 }
+
+// Đọc từng cảnh rồi trả lời câu hỏi bằng hình. wordOf: chữ -> từ trong words.js.
+export const buildStory = (story, wordOf) => [
+  ...story.scenes.map(word => ({ type: 'scene', word })),
+  ...story.asks.map(ask => ({ type: 'ask', word: wordOf(ask.answer), ask, options: shuffle([ask.answer, ...ask.wrong]).map(wordOf) })),
+];
 
 /* ---------- Ngữ pháp ---------- */
 // Giữ chữ hoa ở từ đầu, để câu đảo được như "Today I…" không thành cách xếp thứ hai.

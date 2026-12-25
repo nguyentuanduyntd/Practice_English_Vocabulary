@@ -26,7 +26,7 @@ const isMarks = (o, max) => o !== null && typeof o === 'object' && !Array.isArra
 const isId = s => /^[0-9a-f-]{36}$/.test(s);
 const isProgress = u => isText(u.name, 16) && isText(u.avatar, 8) && Number.isSafeInteger(u.edited) && u.edited >= 0
   && /^[ABC][12]$/.test(u.open) && isCount(u.got) && isCount(u.spent) && /^(\d{4}-\d\d-\d\d)?$/.test(u.gift)
-  && isMarks(u.learned, 5000) && isMarks(u.grammar, 500);
+  && isMarks(u.learned, 5000) && isMarks(u.grammar, 500) && isMarks(u.stories ?? {}, 100); // web bản cũ chưa gửi stories
 
 async function readBody(request) {
   const body = await request.text();

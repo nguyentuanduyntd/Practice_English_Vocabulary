@@ -24,7 +24,7 @@ assert.equal((await call('POST', '/api/me', { body: { ...user, learned: { cow: 1
 assert.equal((await call('POST', '/api/me', { body: { ...user, id: crypto.randomUUID(), name: "'); DROP TABLE users;".slice(0, 16), open: 'B2' } })).status, 200);
 db.prepare('INSERT INTO users (id, name, avatar, level, learned, grammar, created, seen) VALUES (?, ?, ?, ?, 0, 0, ?, ?)').run('cu', 'Cũ', '🐼', 'A1', Date.now() - 30 * 864e5, Date.now() - 30 * 864e5);
 for (const bad of ['{', 'null', { ...user, id: 'x' }, { ...user, name: '  ' }, { ...user, name: 'a'.repeat(17) }, { ...user, open: 'Z9' }, { ...user, got: -1 }, { ...user, spent: '5' }, { ...user, gift: 'mai' },
-  { ...user, learned: 5 }, { ...user, learned: ['cat'] }, { ...user, learned: { cat: '<b>' } }, { ...user, learned: { ['a'.repeat(81)]: 1 } }, { ...user, grammar: undefined }]) {
+  { ...user, learned: 5 }, { ...user, learned: ['cat'] }, { ...user, learned: { cat: '<b>' } }, { ...user, learned: { ['a'.repeat(81)]: 1 } }, { ...user, grammar: undefined }, { ...user, stories: [1] }]) {
   assert.equal((await call('POST', '/api/me', { body: bad })).status, 400, JSON.stringify(bad));
 }
 assert.equal((await call('POST', '/api/me', { body: 'a'.repeat(100001) })).status, 413);
@@ -51,6 +51,8 @@ assert.match(lan.friend, /^[0-9A-HJKMNP-TV-Z]{6}$/);
 const again = await send('/api/login', { code: lan.code.toLowerCase().match(/.{4}/g).join('-') });
 assert.deepEqual([again.id, again.code, again.friend], [user.id, lan.code, lan.friend]);
 assert.deepEqual(again.state.learned, { cat: 1, dog: 1, cow: 1 });
+await send('/api/me', { ...user, stories: { Food: 1 } });
+assert.deepEqual((await send('/api/me', user)).state.stories, { Food: 1 }, 'web bản cũ gửi lên không làm mất truyện đã đọc');
 for (const code of [undefined, '', lan.friend, user.id]) assert.equal((await send('/api/login', { code })).status, 400);
 assert.equal((await send('/api/login', { code: '000000000000' })).status, 404);
 assert.equal((await call('POST', '/api/login', { body: { code: lan.code }, on: { ...env, CODE_LIMIT: { limit: async () => ({ success: false }) } } })).status, 429);
